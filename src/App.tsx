@@ -9,7 +9,7 @@ function App() {
     <div className="app">
       <header className="hud">
         <div className="brand">
-          Perimeter
+          NetWard
           <small>Security operations · 12-wave shift</small>
         </div>
         <div className="stats">

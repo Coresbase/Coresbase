@@ -521,7 +521,7 @@ export function mountGame() {
     const title = $('outro-title');
     title.textContent = won ? 'Shift complete' : 'Core breached';
     title.className = won ? 'win' : 'loss';
-    $('outro-lede').textContent = won ? 'All 12 waves held. The network is still yours.' : 'The core ran out of integrity. Review what got through and try again.';
+    $('outro-lede').textContent = won ? 'All 12 waves held. You saved the Network.' : 'The core ran out of integrity. Review what got through and try again.';
     $('outro-stats').innerHTML =
       '<dt>Waves cleared</dt><dd>' + cleared + ' / ' + P.WAVES.length + '</dd>' +
       '<dt>Threats blocked</dt><dd>' + g.stats.kills + '</dd>' +
