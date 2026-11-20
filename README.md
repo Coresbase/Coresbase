@@ -1,5 +1,7 @@
-## Perimeter 
+# Perimeter
+
+Perimeter is a browser-based, 12-wave network-defense game.
 
 ``` bash
-Update coming soon....
-```
+More Update Coming Soon....
+``` 

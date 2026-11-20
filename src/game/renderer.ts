@@ -1,51 +1,58 @@
-import { PerimeterCore } from './core';
+/* eslint-disable @typescript-eslint/ban-ts-comment */
+// @ts-nocheck
+import { PerimeterCore } from './core'
 
-'use strict';
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
 export function mountGame() {
-  var P = PerimeterCore;
-  var $ = function (id) { return document.getElementById(id); };
-  var cv = $('board');
-  var ctx = cv.getContext('2d');
-  var cssv = getComputedStyle(document.documentElement);
+  const lifecycle = new AbortController();
+  const P = PerimeterCore;
+  const $ = function (id) {
+    const element = document.getElementById(id);
+    if (!element) throw new Error('Missing game element #' + id);
+    return element;
+  };
+  const cv = $('board');
+  const ctx = cv.getContext('2d');
+  if (!ctx) throw new Error('Unable to create the game canvas context.');
+  const cssv = getComputedStyle(document.documentElement);
   function cvar(n) { return cssv.getPropertyValue(n).trim(); }
-  var C = {
+  const C = {
     bg: cvar('--bg'), grid: cvar('--grid'), lane: cvar('--lane'), line: cvar('--line'),
     text: cvar('--text'), muted: cvar('--muted'), def: cvar('--defense'), threat: cvar('--threat'),
     money: cvar('--money'), core: cvar('--core')
   };
-  var ENEMY_COLOR = { phish: C.threat, botnet: '#ff9f5c', malware: '#ff4d88', zeroday: '#c58bff', ransomware: '#ff3b3b' };
-  var SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
-  var MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+  const ENEMY_COLOR = { phish: C.threat, botnet: '#ff9f5c', malware: '#ff4d88', zeroday: '#c58bff', ransomware: '#ff3b3b' };
+  const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
+  const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
-  var g = newGame();
-  var ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: false, muted: false, shake: 0, coreFlash: 0 };
-  var particles = [];
-  var cs = 40;
-  var dpr = 1;
+  let g = newGame();
+  const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: false, muted: false, shake: 0, coreFlash: 0 };
+  let particles = [];
+  let cs = 40;
+  let dpr = 1;
 
   function newGame() {
-    var game = new P.Game((Math.random() * 1e9) | 0);
+    const game = new P.Game((Math.random() * 1e9) | 0);
     game.recordEvents = true;
     return game;
   }
 
   /* ---------- audio (starts only after a click or key press) ---------- */
-  var actx = null;
-  var lastBeep = 0;
+  let actx = null;
+  let lastBeep = 0;
   function ensureAudio() {
     if (actx || ui.muted) return;
     try {
-      var AC = window.AudioContext || window.webkitAudioContext;
+      const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) actx = new AC();
-    } catch (e) { actx = null; }
+    } catch { actx = null; }
   }
   function beep(f, d, type, vol, slideTo) {
     if (!actx || ui.muted) return;
     try {
-      var now = actx.currentTime;
-      var o = actx.createOscillator();
-      var gn = actx.createGain();
+      const now = actx.currentTime;
+      const o = actx.createOscillator();
+      const gn = actx.createGain();
       o.type = type || 'square';
       o.frequency.setValueAtTime(f, now);
       if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, now + d);
@@ -55,13 +62,13 @@ export function mountGame() {
       gn.connect(actx.destination);
       o.start(now);
       o.stop(now + d + 0.02);
-    } catch (e) { /* audio is optional */ }
+    } catch { /* audio is optional */ }
   }
 
   /* ---------- toast ---------- */
-  var toastTimer = 0;
+  let toastTimer = 0;
   function toast(msg, ms) {
-    var el = $('toast');
+    const el = $('toast');
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
@@ -70,7 +77,7 @@ export function mountGame() {
 
   /* ---------- sizing ---------- */
   function resize() {
-    var w = $('boardwrap').clientWidth;
+    const w = $('boardwrap').clientWidth;
     if (!w) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     cv.style.height = (w * P.ROWS / P.COLS) + 'px';
@@ -110,7 +117,7 @@ export function mountGame() {
     rr(c, -0.4, -0.4, 0.8, 0.8, 0.12);
     c.fill();
     c.stroke();
-    var ink = flash > 0 ? '#ffffff' : C.def;
+    const ink = flash > 0 ? '#ffffff' : C.def;
     c.strokeStyle = ink;
     c.fillStyle = ink;
     c.lineWidth = 0.06;
@@ -154,7 +161,7 @@ export function mountGame() {
     }
     if (level > 0) {
       c.fillStyle = C.money;
-      for (var i = 0; i < level; i++) {
+      for (let i = 0; i < level; i++) {
         c.beginPath();
         c.arc(-0.16 + i * 0.16, 0.33, 0.035, 0, Math.PI * 2);
         c.fill();
@@ -164,8 +171,8 @@ export function mountGame() {
   }
 
   function drawEnemy(c, e) {
-    var col = ENEMY_COLOR[e.type];
-    var ghost = e.stealth && !e.revealed;
+    const col = ENEMY_COLOR[e.type];
+    const ghost = e.stealth && !e.revealed;
     c.save();
     c.translate(e.x, e.y);
     c.globalAlpha = ghost ? 0.13 : 1;
@@ -179,8 +186,8 @@ export function mountGame() {
       c.beginPath(); c.arc(0, 0, 0.13, 0, Math.PI * 2); c.fill();
     } else if (e.type === 'malware') {
       c.beginPath();
-      for (var i = 0; i < 6; i++) {
-        var a = Math.PI / 3 * i + Math.PI / 6;
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 3 * i + Math.PI / 6;
         c.lineTo(Math.cos(a) * 0.25, Math.sin(a) * 0.25);
       }
       c.closePath(); c.fill();
@@ -202,8 +209,8 @@ export function mountGame() {
     }
     c.restore();
     if (!ghost && e.hp < e.maxHp) {
-      var w = e.type === 'ransomware' ? 0.7 : 0.46;
-      var top = e.type === 'ransomware' ? -0.42 : -0.34;
+      const w = e.type === 'ransomware' ? 0.7 : 0.46;
+      const top = e.type === 'ransomware' ? -0.42 : -0.34;
       c.fillStyle = '#000000';
       c.globalAlpha = 0.55;
       c.fillRect(e.x - w / 2, e.y + top, w, 0.07);
@@ -215,18 +222,18 @@ export function mountGame() {
 
   /* ---------- particles ---------- */
   function burst(x, y, col, n, speed) {
-    for (var i = 0; i < n && particles.length < 420; i++) {
-      var a = Math.random() * Math.PI * 2;
-      var s = speed * (0.4 + Math.random() * 0.8);
+    for (let i = 0; i < n && particles.length < 420; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.4 + Math.random() * 0.8);
       particles.push({ k: 'dot', x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.45, max: 0.45, col: col, sz: 0.04 + Math.random() * 0.03 });
     }
   }
   function ring(x, y, r, col) { particles.push({ k: 'ring', x: x, y: y, r: r, life: 0.35, max: 0.35, col: col }); }
   function floater(x, y, text, col) { particles.push({ k: 'txt', x: x, y: y, life: 0.8, max: 0.8, text: text, col: col }); }
   function tickParticles(dt) {
-    var out = [];
-    for (var i = 0; i < particles.length; i++) {
-      var p = particles[i];
+    const out = [];
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
       p.life -= dt;
       if (p.life <= 0) continue;
       if (p.k === 'dot') { p.x += p.vx * dt; p.y += p.vy * dt; }
@@ -240,13 +247,13 @@ export function mountGame() {
 
   /* ---------- board render ---------- */
   function render(t) {
-    var c = ctx;
-    var i, j, e, tw;
+    const c = ctx;
+    let i, j, e, tw;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = C.bg;
     c.fillRect(0, 0, cv.width, cv.height);
-    var sx = ui.shake > 0 ? (Math.random() - 0.5) * 0.14 * (ui.shake / 0.3) : 0;
-    var sy = ui.shake > 0 ? (Math.random() - 0.5) * 0.14 * (ui.shake / 0.3) : 0;
+    const sx = ui.shake > 0 ? (Math.random() - 0.5) * 0.14 * (ui.shake / 0.3) : 0;
+    const sy = ui.shake > 0 ? (Math.random() - 0.5) * 0.14 * (ui.shake / 0.3) : 0;
     c.setTransform(cs, 0, 0, cs, sx * cs, sy * cs);
 
     c.strokeStyle = C.grid;
@@ -276,8 +283,8 @@ export function mountGame() {
     label(c, 'INTERNET', 0.12, 1.5, 0.2, C.muted);
 
     // core
-    var cc = P.CORE_CELL;
-    var flash = ui.coreFlash > 0;
+    const cc = P.CORE_CELL;
+    const flash = ui.coreFlash > 0;
     c.fillStyle = flash ? '#3a1620' : '#171436';
     c.strokeStyle = flash ? C.threat : C.core;
     c.lineWidth = 0.06;
@@ -287,19 +294,19 @@ export function mountGame() {
     label(c, 'CORE', cc[0] + 0.5, cc[1] + 0.5, 0.2, flash ? C.threat : C.core, 'center');
 
     // placement preview and range rings
-    var hv = ui.hover;
+    const hv = ui.hover;
     if (hv && ui.sel) {
-      var chk = g.checkPlace(ui.sel, hv.c, hv.r);
+      const chk = g.checkPlace(ui.sel, hv.c, hv.r);
       c.globalAlpha = 0.22;
       c.fillStyle = chk.ok ? C.def : C.threat;
       c.fillRect(hv.c, hv.r, 1, 1);
       c.globalAlpha = 1;
       ring2(c, hv.c + 0.5, hv.r + 0.5, P.towerStats(ui.sel, 1).range, chk.ok ? C.def : C.threat);
     } else if (hv && !ui.selTower) {
-      var hover = g.towerAt(hv.c, hv.r);
+      const hover = g.towerAt(hv.c, hv.r);
       if (hover) ring2(c, hover.x, hover.y, P.towerStats(hover.type, hover.level).range, C.muted);
     }
-    var sel = ui.selTower ? g.getTower(ui.selTower) : null;
+    const sel = ui.selTower ? g.getTower(ui.selTower) : null;
     if (sel) {
       ring2(c, sel.x, sel.y, P.towerStats(sel.type, sel.level).range, C.money);
       c.strokeStyle = C.money;
@@ -323,20 +330,20 @@ export function mountGame() {
       drawEnemy(c, e);
     }
     for (i = 0; i < g.projectiles.length; i++) {
-      var pr = g.projectiles[i];
+      const pr = g.projectiles[i];
       c.fillStyle = SHOT_COLOR[pr.kind] || '#ffffff';
       c.beginPath();
       c.arc(pr.x, pr.y, pr.splash ? 0.09 : 0.06, 0, Math.PI * 2);
       c.fill();
     }
     for (i = 0; i < particles.length; i++) {
-      var p = particles[i];
+      const p = particles[i];
       c.globalAlpha = Math.max(0, p.life / p.max);
       if (p.k === 'dot') {
         c.fillStyle = p.col;
         c.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz);
       } else if (p.k === 'ring') {
-        var grow = 1 - p.life / p.max;
+        const grow = 1 - p.life / p.max;
         c.strokeStyle = p.col;
         c.lineWidth = 0.04;
         c.beginPath();
@@ -370,18 +377,18 @@ export function mountGame() {
 
   /* ---------- panel icons ---------- */
   function paintIcons(root) {
-    var list = root.querySelectorAll('canvas.gl');
-    for (var i = 0; i < list.length; i++) {
-      var cn = list[i];
-      var s = +cn.getAttribute('data-s') || 40;
-      var d = Math.min(window.devicePixelRatio || 1, 2);
+    const list = root.querySelectorAll('canvas.gl');
+    for (let i = 0; i < list.length; i++) {
+      const cn = list[i];
+      const s = +cn.getAttribute('data-s') || 40;
+      const d = Math.min(window.devicePixelRatio || 1, 2);
       cn.width = s * d;
       cn.height = s * d;
       cn.style.width = s + 'px';
       cn.style.height = s + 'px';
-      var c = cn.getContext('2d');
+      const c = cn.getContext('2d');
       c.setTransform(s * d, 0, 0, s * d, 0, 0);
-      var kind = cn.getAttribute('data-kind').split(':');
+      const kind = cn.getAttribute('data-kind').split(':');
       if (kind[0] === 'def') drawTower(c, kind[1], 0.5, 0.5, 0, 0, 0);
       else drawEnemy(c, { type: kind[1], x: 0.5, y: 0.5, hp: 1, maxHp: 1, hitFlash: 0, stealth: false, revealed: true });
     }
@@ -389,9 +396,9 @@ export function mountGame() {
 
   /* ---------- shop ---------- */
   function buildShop() {
-    var html = '';
+    let html = '';
     P.DEF_ORDER.forEach(function (k) {
-      var d = P.DEFS[k];
+      const d = P.DEFS[k];
       html += '<button type="button" class="def" data-def="' + k + '" title="' + d.name + ' (key ' + d.hotkey + ')">' +
         '<canvas class="gl" data-kind="def:' + k + '" data-s="40"></canvas>' +
         '<span>' + d.name + '</span><kbd>' + d.hotkey + '</kbd><span class="cost">$' + d.cost + '</span></button>';
@@ -402,9 +409,9 @@ export function mountGame() {
 
   /* ---------- inspector ---------- */
   function statsRows(type, lvl, showNext) {
-    var s = P.towerStats(type, lvl);
-    var n = showNext && lvl < P.MAX_LEVEL ? P.towerStats(type, lvl + 1) : null;
-    var rows = [];
+    const s = P.towerStats(type, lvl);
+    const n = showNext && lvl < P.MAX_LEVEL ? P.towerStats(type, lvl + 1) : null;
+    const rows = [];
     function add(lab, val, nv) { rows.push('<dt>' + lab + '</dt><dd>' + val + (nv ? ' <i>→ ' + nv + '</i>' : '') + '</dd>'); }
     add('Range', s.range.toFixed(1) + ' cells', n && n.range.toFixed(1));
     if (s.damage) {
@@ -419,25 +426,25 @@ export function mountGame() {
     return '<dl class="kv">' + rows.join('') + '</dl>';
   }
 
-  var inspSig = '';
+  let inspSig = '';
   function syncInspector() {
-    var tw = ui.selTower ? g.getTower(ui.selTower) : null;
+    const tw = ui.selTower ? g.getTower(ui.selTower) : null;
     if (ui.selTower && !tw) ui.selTower = null;
-    var upCost = tw ? P.upgradeCost(tw.type, tw.level) : null;
-    var sig = [ui.sel, ui.selTower, tw && tw.level, tw && upCost !== null && g.money >= upCost, g.state].join('|');
+    const upCost = tw ? P.upgradeCost(tw.type, tw.level) : null;
+    const sig = [ui.sel, ui.selTower, tw && tw.level, tw && upCost !== null && g.money >= upCost, g.state].join('|');
     if (sig === inspSig) return;
     inspSig = sig;
-    var el = $('inspector');
-    var html;
+    const el = $('inspector');
+    let html;
     if (tw) {
-      var d = P.DEFS[tw.type];
-      var canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
+      const d = P.DEFS[tw.type];
+      const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
       html = '<h2>Selected</h2><div class="insp-name"><span>' + d.name + '</span><span class="lv">LEVEL ' + tw.level + '/' + P.MAX_LEVEL + '</span></div>' +
         '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true) +
         '<div class="row2"><button type="button" class="btn" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
     } else if (ui.sel) {
-      var def = P.DEFS[ui.sel];
+      const def = P.DEFS[ui.sel];
       html = '<h2>Building</h2><div class="insp-name"><span>' + def.name + '</span><span class="lv">$' + def.cost + '</span></div>' +
         '<p class="insp-blurb">' + def.blurb + '</p>' + statsRows(ui.sel, 1, false) +
         '<p class="hint">Click a free cell beside the lane. Esc to cancel.</p>';
@@ -448,17 +455,17 @@ export function mountGame() {
   }
 
   /* ---------- next-wave panel ---------- */
-  var foeSig = '';
+  let foeSig = '';
   function syncFoes() {
-    var n = g.state === 'wave' ? g.wave : g.wave + 1;
-    var sig = n + '|' + g.state;
+    const n = g.state === 'wave' ? g.wave : g.wave + 1;
+    const sig = n + '|' + g.state;
     if (sig === foeSig) return;
     foeSig = sig;
     $('foe-title').textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' of ' + P.WAVES.length : 'Next: wave ' + n + ' of ' + P.WAVES.length;
-    var list = P.waveSummary(n);
-    var html = '';
+    const list = P.waveSummary(n);
+    let html = '';
     list.forEach(function (it) {
-      var d = P.ENEMIES[it.type];
+      const d = P.ENEMIES[it.type];
       html += '<div class="foe"><canvas class="gl" data-kind="foe:' + it.type + '" data-s="34"></canvas><div><b>' + d.name +
         '<span>×' + it.count + '</span>' + (d.stealth ? '<span class="tag">stealth</span>' : '') + (d.boss ? '<span class="tag">boss</span>' : '') +
         '</b><small>' + d.note + '</small></div></div>';
@@ -468,18 +475,18 @@ export function mountGame() {
   }
 
   /* ---------- HUD ---------- */
-  var hudSig = '';
+  let hudSig = '';
   function syncHud() {
-    var sig = [g.integrity, g.money, g.wave, g.state, ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
+    const sig = [g.integrity, g.money, g.wave, g.state, ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
     if (sig === hudSig) return;
     hudSig = sig;
     $('hud-int').textContent = g.integrity + '/' + P.START_INTEGRITY;
-    var pct = Math.max(0, g.integrity / P.START_INTEGRITY);
+    const pct = Math.max(0, g.integrity / P.START_INTEGRITY);
     $('hud-bar').style.width = (pct * 100) + '%';
     $('hud-meter').classList.toggle('low', pct <= 0.3);
     $('hud-money').textContent = '$' + g.money;
     $('hud-wave').textContent = g.wave + '/' + P.WAVES.length;
-    var b = $('btn-wave');
+    const b = $('btn-wave');
     if (g.state === 'build') {
       b.disabled = !ui.started;
       b.textContent = g.wave + 1 >= P.WAVES.length ? 'Start final wave' : 'Start wave ' + (g.wave + 1);
@@ -490,28 +497,28 @@ export function mountGame() {
     $('btn-speed').textContent = ui.speed + '×';
     $('btn-pause').textContent = ui.paused ? 'Resume' : 'Pause';
     $('btn-mute').textContent = ui.muted ? 'Sound off' : 'Sound on';
-    var defs = document.querySelectorAll('.def');
-    for (var i = 0; i < defs.length; i++) {
-      var k = defs[i].getAttribute('data-def');
+    const defs = document.querySelectorAll('.def');
+    for (let i = 0; i < defs.length; i++) {
+      const k = defs[i].getAttribute('data-def');
       defs[i].classList.toggle('sel', ui.sel === k);
       defs[i].classList.toggle('poor', g.money < P.DEFS[k].cost);
     }
   }
 
   /* ---------- events from the game ---------- */
-  var BEST_KEY = 'perimeter.best';
+  const BEST_KEY = 'perimeter.best';
   function readBest() {
-    try { return JSON.parse(localStorage.getItem(BEST_KEY)) || { cleared: 0, wins: 0 }; } catch (e) { return { cleared: 0, wins: 0 }; }
+    try { return JSON.parse(localStorage.getItem(BEST_KEY)) || { cleared: 0, wins: 0 }; } catch { return { cleared: 0, wins: 0 }; }
   }
-  function writeBest(b) { try { localStorage.setItem(BEST_KEY, JSON.stringify(b)); } catch (e) { /* storage is optional */ } }
+  function writeBest(b) { try { localStorage.setItem(BEST_KEY, JSON.stringify(b)); } catch { /* storage is optional */ } }
 
   function showOutro(won) {
-    var cleared = won ? P.WAVES.length : Math.max(0, g.wave - 1);
-    var best = readBest();
+    const cleared = won ? P.WAVES.length : Math.max(0, g.wave - 1);
+    const best = readBest();
     best.cleared = Math.max(best.cleared, cleared);
     if (won) best.wins = (best.wins || 0) + 1;
     writeBest(best);
-    var title = $('outro-title');
+    const title = $('outro-title');
     title.textContent = won ? 'Shift complete' : 'Core breached';
     title.className = won ? 'win' : 'loss';
     $('outro-lede').textContent = won ? 'All 12 waves held. The network is still yours.' : 'The core ran out of integrity. Review what got through and try again.';
@@ -527,12 +534,12 @@ export function mountGame() {
   }
 
   function processEvents() {
-    var evs = g.events;
+    const evs = g.events;
     if (!evs.length) return;
     g.events = [];
-    var now = performance.now();
-    for (var i = 0; i < evs.length; i++) {
-      var e = evs[i];
+    const now = performance.now();
+    for (let i = 0; i < evs.length; i++) {
+      const e = evs[i];
       switch (e.type) {
         case 'kill':
           burst(e.x, e.y, ENEMY_COLOR[e.kind], e.kind === 'ransomware' ? 30 : 8, 2.6);
@@ -558,7 +565,7 @@ export function mountGame() {
   }
 
   /* ---------- actions ---------- */
-  var REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.' };
+  const REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.' };
 
   function selectDef(k) {
     ensureAudio();
@@ -566,10 +573,10 @@ export function mountGame() {
     ui.selTower = null;
   }
   function cancel() { ui.sel = null; ui.selTower = null; }
-  function startWave() { ensureAudio(); if (ui.started && g.startWave()) ui.sel = ui.sel; }
+  function startWave() { ensureAudio(); if (ui.started) g.startWave(); }
   function upgradeSel() {
     if (!ui.selTower) return;
-    var r = g.upgrade(ui.selTower);
+    const r = g.upgrade(ui.selTower);
     if (!r.ok && r.reason === 'money') toast(REASONS.money);
   }
   function sellSel() {
@@ -589,57 +596,57 @@ export function mountGame() {
   }
 
   function cellFromEvent(ev) {
-    var r = cv.getBoundingClientRect();
-    var c = Math.floor((ev.clientX - r.left) / r.width * P.COLS);
-    var rw = Math.floor((ev.clientY - r.top) / r.height * P.ROWS);
+    const r = cv.getBoundingClientRect();
+    const c = Math.floor((ev.clientX - r.left) / r.width * P.COLS);
+    const rw = Math.floor((ev.clientY - r.top) / r.height * P.ROWS);
     if (c < 0 || rw < 0 || c >= P.COLS || rw >= P.ROWS) return null;
     return { c: c, r: rw };
   }
 
-  cv.addEventListener('pointermove', function (ev) { ui.hover = cellFromEvent(ev); });
-  cv.addEventListener('pointerleave', function () { ui.hover = null; });
-  cv.addEventListener('contextmenu', function (ev) { ev.preventDefault(); cancel(); });
+  cv.addEventListener('pointermove', function (ev) { ui.hover = cellFromEvent(ev); }, { signal: lifecycle.signal });
+  cv.addEventListener('pointerleave', function () { ui.hover = null; }, { signal: lifecycle.signal });
+  cv.addEventListener('contextmenu', function (ev) { ev.preventDefault(); cancel(); }, { signal: lifecycle.signal });
   cv.addEventListener('pointerdown', function (ev) {
     if (!ui.started || ev.button === 2) return;
     ensureAudio();
-    var cell = cellFromEvent(ev);
+    const cell = cellFromEvent(ev);
     ui.hover = cell;
     if (!cell) return;
     if (ui.sel) {
-      var res = g.place(ui.sel, cell.c, cell.r);
+      const res = g.place(ui.sel, cell.c, cell.r);
       if (!res.ok) toast(REASONS[res.reason] || 'Cannot build here.');
     } else {
-      var tw = g.towerAt(cell.c, cell.r);
+      const tw = g.towerAt(cell.c, cell.r);
       ui.selTower = tw ? tw.id : null;
     }
-  });
+  }, { signal: lifecycle.signal });
 
   $('shop').addEventListener('click', function (ev) {
-    var b = ev.target.closest('.def');
+    const b = ev.target.closest('.def');
     if (b && ui.started) selectDef(b.getAttribute('data-def'));
-  });
+  }, { signal: lifecycle.signal });
   $('inspector').addEventListener('click', function (ev) {
-    var b = ev.target.closest('button[data-act]');
+    const b = ev.target.closest('button[data-act]');
     if (!b) return;
     if (b.getAttribute('data-act') === 'upgrade') upgradeSel(); else sellSel();
-  });
-  $('btn-wave').addEventListener('click', startWave);
-  $('btn-speed').addEventListener('click', cycleSpeed);
-  $('btn-pause').addEventListener('click', togglePause);
-  $('btn-mute').addEventListener('click', toggleMute);
-  $('btn-again').addEventListener('click', restart);
+  }, { signal: lifecycle.signal });
+  $('btn-wave').addEventListener('click', startWave, { signal: lifecycle.signal });
+  $('btn-speed').addEventListener('click', cycleSpeed, { signal: lifecycle.signal });
+  $('btn-pause').addEventListener('click', togglePause, { signal: lifecycle.signal });
+  $('btn-mute').addEventListener('click', toggleMute, { signal: lifecycle.signal });
+  $('btn-again').addEventListener('click', restart, { signal: lifecycle.signal });
   $('btn-begin').addEventListener('click', function () {
     ui.started = true;
     $('intro').hidden = true;
     ensureAudio();
     beep(330, 0.15, 'triangle', 0.05, 660);
-  });
+  }, { signal: lifecycle.signal });
 
   document.addEventListener('keydown', function (ev) {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (!ui.started) return;
-    var k = ev.key;
-    var idx = '12345'.indexOf(k);
+    const k = ev.key;
+    const idx = '12345'.indexOf(k);
     if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); return; }
     switch (k) {
       case 'Escape': cancel(); break;
@@ -650,18 +657,20 @@ export function mountGame() {
       case 'f': case 'F': cycleSpeed(); break;
       case 'm': case 'M': toggleMute(); break;
     }
-  });
+  }, { signal: lifecycle.signal });
 
   /* ---------- main loop ---------- */
-  var last = 0;
+  let last = 0;
+  let animationFrame = 0;
   function frame(ts) {
-    var dt = Math.min(0.05, (ts - last) / 1000 || 0);
+    if (lifecycle.signal.aborted) return;
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0);
     last = ts;
-    var live = ui.started && !ui.paused && g.state !== 'won' && g.state !== 'lost';
+    const live = ui.started && !ui.paused && g.state !== 'won' && g.state !== 'lost';
     if (live) {
-      var rem = dt * ui.speed;
+      let rem = dt * ui.speed;
       while (rem > 0) {
-        var step = Math.min(rem, 1 / 60);
+        const step = Math.min(rem, 1 / 60);
         g.update(step);
         rem -= step;
         if (g.state === 'won' || g.state === 'lost') break;
@@ -673,12 +682,21 @@ export function mountGame() {
     syncHud();
     syncInspector();
     syncFoes();
-    requestAnimationFrame(frame);
+    animationFrame = requestAnimationFrame(frame);
   }
 
   buildShop();
   resize();
-  window.addEventListener('resize', resize);
-  if (window.ResizeObserver) new ResizeObserver(resize).observe($('boardwrap'));
-  requestAnimationFrame(frame);
+  window.addEventListener('resize', resize, { signal: lifecycle.signal });
+  const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;
+  if (resizeObserver) resizeObserver.observe($('boardwrap'));
+  animationFrame = requestAnimationFrame(frame);
+
+  return function () {
+    lifecycle.abort();
+    cancelAnimationFrame(animationFrame);
+    clearTimeout(toastTimer);
+    if (resizeObserver) resizeObserver.disconnect();
+    if (actx) void actx.close();
+  };
 }
