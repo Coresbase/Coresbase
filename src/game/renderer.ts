@@ -28,6 +28,7 @@ export function mountGame() {
   let g = newGame();
   const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: false, muted: false, shake: 0, coreFlash: 0 };
   let particles = [];
+  let leakMarks = [];
   let cs = 40;
   let dpr = 1;
 
@@ -35,6 +36,16 @@ export function mountGame() {
     const game = new P.Game((Math.random() * 1e9) | 0);
     game.recordEvents = true;
     return game;
+  }
+  function sparkBurst(x, y, col, n, speed) {
+    for (let i = 0; i < n && particles.length < 420; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.5 + Math.random());
+      particles.push({
+        k: 'spark', x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+        life: 0.2, max: 0.2, col: col
+      });
+    }
   }
 
   /* ---------- audio (starts only after a click or key press) ---------- */
@@ -46,6 +57,14 @@ export function mountGame() {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) actx = new AC();
     } catch { actx = null; }
+  }
+
+  function showWaveBanner(message) {
+    const banner = $('wave-banner');
+    banner.textContent = message;
+    banner.classList.remove('show');
+    void banner.offsetWidth;
+    banner.classList.add('show');
   }
   function beep(f, d, type, vol, slideTo) {
     if (!actx || ui.muted) return;
@@ -62,7 +81,7 @@ export function mountGame() {
       gn.connect(actx.destination);
       o.start(now);
       o.stop(now + d + 0.02);
-    } catch { /* audio is optional */ }
+    } catch { /* audio is optional */ }  
   }
 
   /* ---------- toast ---------- */
@@ -108,7 +127,7 @@ export function mountGame() {
     c.restore();
   }
 
-  function drawTower(c, type, x, y, level, angle, flash) {
+  function drawTower(c, type, x, y, level, angle, flash, recoil) {
     c.save();
     c.translate(x, y);
     c.fillStyle = '#10223a';
@@ -156,7 +175,14 @@ export function mountGame() {
     if (type === 'firewall' || type === 'antivirus' || type === 'sandbox') {
       c.save();
       c.rotate(angle || 0);
+      c.translate(-(recoil || 0), 0);
       c.fillRect(0.2, -0.04, 0.2, 0.08);
+      if (flash > 0) {
+        c.fillStyle = C.money;
+        c.beginPath();
+        c.arc(0.43, 0, 0.1 + flash * 0.45, 0, Math.PI * 2);
+        c.fill();
+      }
       c.restore();
     }
     if (level > 0) {
@@ -292,6 +318,23 @@ export function mountGame() {
     c.fill();
     c.stroke();
     label(c, 'CORE', cc[0] + 0.5, cc[1] + 0.5, 0.2, flash ? C.threat : C.core, 'center');
+    for (let i = 0; i < leakMarks.length; i++) {
+      const mark = leakMarks[i];
+      c.save();
+      c.strokeStyle = C.threat;
+      c.fillStyle = C.threat;
+      c.lineWidth = 0.06;
+      c.beginPath();
+      c.arc(mark.x, mark.y, 0.28 + Math.min(i, 3) * 0.06, 0, Math.PI * 2);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(mark.x - 0.14, mark.y - 0.14);
+      c.lineTo(mark.x + 0.14, mark.y + 0.14);
+      c.moveTo(mark.x + 0.14, mark.y - 0.14);
+      c.lineTo(mark.x - 0.14, mark.y + 0.14);
+      c.stroke();
+      c.restore();
+    }
 
     // placement preview and range rings
     const hv = ui.hover;
@@ -317,7 +360,7 @@ export function mountGame() {
 
     for (i = 0; i < g.towers.length; i++) {
       tw = g.towers[i];
-      drawTower(c, tw.type, tw.x, tw.y, tw.level, tw.angle, tw.flash);
+      drawTower(c, tw.type, tw.x, tw.y, tw.level, tw.angle, tw.flash, tw.recoil);
     }
     for (i = 0; i < g.enemies.length; i++) {
       e = g.enemies[i];
@@ -348,6 +391,13 @@ export function mountGame() {
         c.lineWidth = 0.04;
         c.beginPath();
         c.arc(p.x, p.y, p.r * (0.3 + grow * 0.7), 0, Math.PI * 2);
+        c.stroke();
+      } else if (p.k === 'spark') {
+        c.strokeStyle = p.col;
+        c.lineWidth = 0.035;
+        c.beginPath();
+        c.moveTo(p.x, p.y);
+        c.lineTo(p.x - p.vx * p.life * 0.35, p.y - p.vy * p.life * 0.35);
         c.stroke();
       } else {
         label(c, p.text, p.x, p.y, 0.22, p.col, 'center');
@@ -426,12 +476,25 @@ export function mountGame() {
     return '<dl class="kv">' + rows.join('') + '</dl>';
   }
 
+  function targetModeControl(tower) {
+    const modes = [
+      ['first', 'First (furthest along)'],
+      ['last', 'Last (nearest entrance)'],
+      ['strongest', 'Strongest (most health)'],
+      ['weakest', 'Weakest (least health)']
+    ];
+    return '<label class="target-mode">Targeting<select id="tower-target" aria-label="Targeting mode">' +
+      modes.map(function (mode) {
+        return '<option value="' + mode[0] + '"' + (tower.targetMode === mode[0] ? ' selected' : '') + '>' + mode[1] + '</option>';
+      }).join('') + '</select></label>';
+  }
+
   let inspSig = '';
   function syncInspector() {
     const tw = ui.selTower ? g.getTower(ui.selTower) : null;
     if (ui.selTower && !tw) ui.selTower = null;
     const upCost = tw ? P.upgradeCost(tw.type, tw.level) : null;
-    const sig = [ui.sel, ui.selTower, tw && tw.level, tw && upCost !== null && g.money >= upCost, g.state].join('|');
+    const sig = [ui.sel, ui.selTower, tw && tw.level, tw && tw.targetMode, tw && upCost !== null && g.money >= upCost, g.state].join('|');
     if (sig === inspSig) return;
     inspSig = sig;
     const el = $('inspector');
@@ -441,6 +504,7 @@ export function mountGame() {
       const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
       html = '<h2>Selected</h2><div class="insp-name"><span>' + d.name + '</span><span class="lv">LEVEL ' + tw.level + '/' + P.MAX_LEVEL + '</span></div>' +
         '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true) +
+        (P.towerStats(tw.type, tw.level).damage ? targetModeControl(tw) : '') +
         '<div class="row2"><button type="button" class="btn" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
     } else if (ui.sel) {
@@ -486,6 +550,12 @@ export function mountGame() {
     $('hud-meter').classList.toggle('low', pct <= 0.3);
     $('hud-money').textContent = '$' + g.money;
     $('hud-wave').textContent = g.wave + '/' + P.WAVES.length;
+    const callEarly = $('btn-call-early');
+    callEarly.hidden = g.state !== 'wave' || g.wave >= P.WAVES.length;
+    if (!callEarly.hidden) {
+      const nextWave = g.wave + 1;
+      callEarly.textContent = 'Call wave ' + nextWave + ' early · +$' + P.earlyWaveBonus(nextWave);
+    }
     const b = $('btn-wave');
     if (g.state === 'build') {
       b.disabled = !ui.started;
@@ -529,6 +599,11 @@ export function mountGame() {
       '<dt>Defenses built</dt><dd>' + g.stats.built + '</dd>' +
       '<dt>Core integrity left</dt><dd>' + g.integrity + ' / ' + P.START_INTEGRITY + '</dd>' +
       '<dt>Best run</dt><dd>' + best.cleared + ' / ' + P.WAVES.length + ' waves</dd>';
+    $('leak-log').hidden = leakMarks.length === 0;
+    $('leak-log').innerHTML = leakMarks.map(function (mark) {
+      return '<div><span class="leak-marker">BREACH</span> Wave ' + mark.wave + ': ' +
+        P.ENEMIES[mark.kind].name + ' reached the Core (' + mark.x.toFixed(1) + ', ' + mark.y.toFixed(1) + ')</div>';
+    }).join('');
     $('outro').hidden = false;
     $('btn-again').focus();
   }
@@ -542,13 +617,15 @@ export function mountGame() {
       const e = evs[i];
       switch (e.type) {
         case 'kill':
-          burst(e.x, e.y, ENEMY_COLOR[e.kind], e.kind === 'ransomware' ? 30 : 8, 2.6);
+          ring(e.x, e.y, e.kind === 'ransomware' ? 0.85 : 0.42, ENEMY_COLOR[e.kind]);
+          burst(e.x, e.y, ENEMY_COLOR[e.kind], e.kind === 'ransomware' ? 30 : 12, 2.6);
           floater(e.x, e.y - 0.2, '+$' + e.reward, C.money);
           if (now - lastBeep > 40) { beep(520 + Math.random() * 120, 0.07, 'square', 0.03, 260); lastBeep = now; }
           break;
-        case 'hit': burst(e.x, e.y, '#ffffff', 2, 1.6); break;
+        case 'hit': sparkBurst(e.x, e.y, '#ffffff', 6, 2.1); break;
         case 'blast': ring(e.x, e.y, e.radius, C.money); beep(150, 0.18, 'sawtooth', 0.04, 60); break;
         case 'leak':
+          leakMarks.push({ kind: e.kind, wave: e.wave, x: e.x, y: e.y });
           ui.shake = 0.3; ui.coreFlash = 0.5;
           toast(P.ENEMIES[e.kind].name + ' reached the core (−' + e.amount + ')');
           beep(110, 0.3, 'sawtooth', 0.08, 50);
@@ -556,7 +633,16 @@ export function mountGame() {
         case 'place': ring(e.x, e.y, 0.6, C.def); beep(440, 0.08, 'triangle', 0.05, 660); break;
         case 'upgrade': ring(e.x, e.y, 0.7, C.money); burst(e.x, e.y, C.money, 10, 2); beep(660, 0.12, 'triangle', 0.05, 990); break;
         case 'sell': beep(300, 0.1, 'triangle', 0.04, 200); break;
-        case 'wave': toast('Wave ' + e.wave + ' incoming'); beep(220, 0.25, 'sawtooth', 0.05, 330); break;
+        case 'wave':
+          toast('Wave ' + e.wave + ' incoming');
+          showWaveBanner('Wave ' + e.wave + ' incoming');
+          beep(220, 0.25, 'sawtooth', 0.05, 330);
+          break;
+        case 'early-wave':
+          toast('Wave ' + e.wave + ' called early · +$' + e.bonus);
+          showWaveBanner('Wave ' + e.wave + ' called early');
+          beep(260, 0.3, 'sawtooth', 0.06, 440);
+          break;
         case 'clear': toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200); beep(523, 0.14, 'triangle', 0.05, 784); break;
         case 'won': showOutro(true); break;
         case 'lost': showOutro(false); break;
@@ -574,6 +660,11 @@ export function mountGame() {
   }
   function cancel() { ui.sel = null; ui.selTower = null; }
   function startWave() { ensureAudio(); if (ui.started) g.startWave(); }
+  function callWaveEarly() {
+    ensureAudio();
+    const result = g.callNextWaveEarly();
+    if (!result.ok) return;
+  }
   function upgradeSel() {
     if (!ui.selTower) return;
     const r = g.upgrade(ui.selTower);
@@ -590,6 +681,7 @@ export function mountGame() {
   function restart() {
     g = newGame();
     particles = [];
+    leakMarks = [];
     ui.sel = null; ui.selTower = null; ui.paused = false; ui.shake = 0; ui.coreFlash = 0;
     inspSig = ''; foeSig = ''; hudSig = '';
     $('outro').hidden = true;
@@ -613,8 +705,14 @@ export function mountGame() {
     ui.hover = cell;
     if (!cell) return;
     if (ui.sel) {
-      const res = g.place(ui.sel, cell.c, cell.r);
-      if (!res.ok) toast(REASONS[res.reason] || 'Cannot build here.');
+      const existing = g.towerAt(cell.c, cell.r);
+      if (existing) {
+        ui.sel = null;
+        ui.selTower = existing.id;
+      } else {
+        const res = g.place(ui.sel, cell.c, cell.r);
+        if (!res.ok) toast(REASONS[res.reason] || 'Cannot build here.');
+      }
     } else {
       const tw = g.towerAt(cell.c, cell.r);
       ui.selTower = tw ? tw.id : null;
@@ -630,7 +728,12 @@ export function mountGame() {
     if (!b) return;
     if (b.getAttribute('data-act') === 'upgrade') upgradeSel(); else sellSel();
   }, { signal: lifecycle.signal });
+  $('inspector').addEventListener('change', function (ev) {
+    if (ev.target.id !== 'tower-target' || !ui.selTower) return;
+    if (g.setTargetMode(ui.selTower, ev.target.value)) inspSig = '';
+  }, { signal: lifecycle.signal });
   $('btn-wave').addEventListener('click', startWave, { signal: lifecycle.signal });
+  $('btn-call-early').addEventListener('click', callWaveEarly, { signal: lifecycle.signal });
   $('btn-speed').addEventListener('click', cycleSpeed, { signal: lifecycle.signal });
   $('btn-pause').addEventListener('click', togglePause, { signal: lifecycle.signal });
   $('btn-mute').addEventListener('click', toggleMute, { signal: lifecycle.signal });

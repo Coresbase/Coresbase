@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import netwardLogo from './assets/netward.png'
 import { mountGame } from './game/renderer'
 import './App.css'
 
@@ -9,8 +10,11 @@ function App() {
     <div className="app">
       <header className="hud">
         <div className="brand">
-          NetWard
-          <small>Security operations · 12-wave shift</small>
+          <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
+          <span>
+            {/* NetWard */}
+            <small>Security operations · 12-wave shift</small>
+          </span>
         </div>
         <div className="stats">
           <div className="stat">
@@ -33,6 +37,9 @@ function App() {
           <button className="btn primary" id="btn-wave" type="button">
             Start wave 1
           </button>
+          <button className="btn call-early" id="btn-call-early" type="button" hidden>
+            Call next wave early
+          </button>
           <button className="btn" id="btn-speed" type="button" title="Game speed (F)">
             1×
           </button>
@@ -49,10 +56,12 @@ function App() {
         <div className="board" id="boardwrap">
           <canvas id="board" aria-label="Network defense grid" />
           <div className="toast" id="toast" role="status" aria-live="polite" />
+          <div className="wave-banner" id="wave-banner" role="status" aria-live="polite" />
 
           <div className="overlay" id="intro">
             <div className="card">
-              <h1>Perimeter</h1>
+              <img className="intro-logo" src={netwardLogo} alt="" />
+              <h1>NetWard</h1>
               <p className="lede">You are the on-call security analyst.</p>
               <p>
                 Threats come in from the Internet and follow the lane to the Core. Build defenses
@@ -71,6 +80,7 @@ function App() {
                 Keys: 1–5 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
                 · Esc cancel
               </p>
+              <p>Save The Core At All Cost - Happy Hunting</p>
             </div>
           </div>
 
@@ -79,6 +89,7 @@ function App() {
               <h1 id="outro-title">Shift over</h1>
               <p className="lede" id="outro-lede" />
               <dl className="results" id="outro-stats" />
+              <div className="leak-log" id="leak-log" hidden />
               <button className="btn primary" id="btn-again" type="button">
                 Start a new shift
               </button>

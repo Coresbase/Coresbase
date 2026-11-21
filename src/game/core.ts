@@ -109,6 +109,7 @@ export const PerimeterCore = (function () {
   })();
 
   function hpScale(n) { return 1 + 0.28 * (n - 1); }
+  function earlyWaveBonus(n) { return 10 + n * 5; }
 
   function posAt(d) {
     if (d <= 0) return { x: WAYPOINTS[0][0], y: WAYPOINTS[0][1] };
@@ -180,6 +181,8 @@ export const PerimeterCore = (function () {
     this.queue = [];
     this.waveTime = 0;
     this.stats = { kills: 0, leaks: 0, built: 0 };
+    this.leaks = [];
+    this.pendingClears = [];
   };
 
   Game.prototype.emit = function (ev) {
@@ -218,7 +221,7 @@ export const PerimeterCore = (function () {
     const t = {
       id: this.nextId++, type: type, c: c, r: r,
       x: c + 0.5, y: r + 0.5, level: 1, cd: 0.2,
-      invested: cost, angle: 0, flash: 0
+      invested: cost, angle: 0, flash: 0, recoil: 0, targetMode: 'first'
     };
     this.towers.push(t);
     this.stats.built++;
@@ -252,6 +255,16 @@ export const PerimeterCore = (function () {
     return { ok: true };
   };
 
+  Game.prototype.queueWave = function (wave, startAt) {
+    const q = this.queue;
+    WAVES[wave - 1].forEach(function (g) {
+      for (let i = 0; i < g[1]; i++) {
+        q.push({ t: startAt + g[3] + i * g[2], type: g[0], wave: wave });
+      }
+    });
+    q.sort(function (a, b) { return a.t - b.t; });
+  };
+
   Game.prototype.startWave = function () {
     if (this.state !== 'build') return false;
     if (this.wave >= WAVES.length) return false;
@@ -259,21 +272,32 @@ export const PerimeterCore = (function () {
     this.state = 'wave';
     this.waveTime = 0;
     this.queue = [];
-    const q = this.queue;
-    WAVES[this.wave - 1].forEach(function (g) {
-      for (let i = 0; i < g[1]; i++) q.push({ t: g[3] + i * g[2], type: g[0] });
-    });
-    q.sort(function (a, b) { return a.t - b.t; });
+    this.pendingClears = [this.wave];
+    this.queueWave(this.wave, 0);
     this.emit({ type: 'wave', wave: this.wave });
     return true;
   };
 
-  Game.prototype.spawn = function (type) {
+  Game.prototype.callNextWaveEarly = function () {
+    if (this.state !== 'wave') return { ok: false, reason: 'not-wave' };
+    if (this.wave >= WAVES.length) return { ok: false, reason: 'final-wave' };
+    const wave = this.wave + 1;
+    const bonus = earlyWaveBonus(wave);
+    this.queueWave(wave, this.waveTime + 1);
+    this.wave = wave;
+    this.pendingClears.push(wave);
+    this.money += bonus;
+    this.emit({ type: 'early-wave', wave: wave, bonus: bonus });
+    return { ok: true, wave: wave, bonus: bonus };
+  };
+
+  Game.prototype.spawn = function (type, wave) {
     const d = ENEMIES[type];
-    const scale = hpScale(this.wave);
+    const scale = hpScale(wave);
     const p = posAt(0);
     this.enemies.push({
       id: this.nextId++, type: type,
+      wave: wave,
       hp: d.hp * scale, maxHp: d.hp * scale,
       speed: d.speed, armor: d.armor, tags: d.tags,
       reward: d.reward, leak: d.leak, stealth: !!d.stealth,
@@ -301,7 +325,11 @@ export const PerimeterCore = (function () {
     e.dead = true;
     this.integrity -= e.leak;
     this.stats.leaks++;
-    this.emit({ type: 'leak', amount: e.leak, kind: e.type });
+    const position = posAt(PATH.total);
+    e.x = position.x;
+    e.y = position.y;
+    this.leaks.push({ kind: e.type, x: e.x, y: e.y, wave: e.wave });
+    this.emit({ type: 'leak', amount: e.leak, kind: e.type, x: e.x, y: e.y, wave: e.wave });
     if (this.integrity <= 0) {
       this.integrity = 0;
       this.state = 'lost';
@@ -309,18 +337,30 @@ export const PerimeterCore = (function () {
     }
   };
 
+  Game.prototype.setTargetMode = function (id, mode) {
+    const t = this.getTower(id);
+    if (!t || ['first', 'last', 'strongest', 'weakest'].indexOf(mode) === -1) return false;
+    t.targetMode = mode;
+    return true;
+  };
+
   Game.prototype.pickTarget = function (t, range) {
     let best = null;
-    let bestDist = -1;
+    let bestPriority = -Infinity;
     const r2 = range * range;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (e.dead || !e.revealed) continue;
       const dx = e.x - t.x;
       const dy = e.y - t.y;
-      if (dx * dx + dy * dy <= r2 && e.dist > bestDist) {
+      if (dx * dx + dy * dy > r2) continue;
+      const priority = t.targetMode === 'last' ? -e.dist
+        : t.targetMode === 'strongest' ? e.hp
+          : t.targetMode === 'weakest' ? -e.hp
+            : e.dist;
+      if (priority > bestPriority) {
         best = e;
-        bestDist = e.dist;
+        bestPriority = priority;
       }
     }
     return best;
@@ -335,7 +375,8 @@ export const PerimeterCore = (function () {
     if (this.state === 'wave') {
       this.waveTime += dt;
       while (this.queue.length && this.queue[0].t <= this.waveTime) {
-        this.spawn(this.queue.shift().type);
+        const next = this.queue.shift();
+        this.spawn(next.type, next.wave);
       }
     }
 
@@ -382,6 +423,7 @@ export const PerimeterCore = (function () {
     for (i = 0; i < this.towers.length; i++) {
       t = this.towers[i];
       if (t.flash > 0) t.flash -= dt;
+      if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 1.8);
       s = towerStats(t.type, t.level);
       if (!s.damage) continue;
       t.cd -= dt;
@@ -390,6 +432,7 @@ export const PerimeterCore = (function () {
       if (!target) { t.cd = 0; continue; }
       t.cd = s.rate;
       t.flash = 0.08;
+      t.recoil = 0.12;
       t.angle = Math.atan2(target.y - t.y, target.x - t.x);
       this.projectiles.push({
         x: t.x, y: t.y, target: target, tx: target.x, ty: target.y,
@@ -430,9 +473,13 @@ export const PerimeterCore = (function () {
 
     // Wave end
     if (this.state === 'wave' && this.queue.length === 0 && this.enemies.length === 0) {
-      const bonus = 15 + this.wave * 4;
-      this.money += bonus;
-      this.emit({ type: 'clear', wave: this.wave, bonus: bonus });
+      for (let i = 0; i < this.pendingClears.length; i++) {
+        const wave = this.pendingClears[i];
+        const bonus = 15 + wave * 4;
+        this.money += bonus;
+        this.emit({ type: 'clear', wave: wave, bonus: bonus });
+      }
+      this.pendingClears = [];
       if (this.wave >= WAVES.length) {
         this.state = 'won';
         this.emit({ type: 'won' });
@@ -445,7 +492,7 @@ export const PerimeterCore = (function () {
   return {
     COLS: COLS, ROWS: ROWS, WAYPOINTS: WAYPOINTS, CORE_CELL: CORE_CELL,
     PATH: PATH, DEFS: DEFS, DEF_ORDER: DEF_ORDER, ENEMIES: ENEMIES, WAVES: WAVES,
-    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY,
+    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, earlyWaveBonus: earlyWaveBonus,
     Game: Game, posAt: posAt, isPathCell: isPathCell,
     towerStats: towerStats, upgradeCost: upgradeCost, waveSummary: waveSummary, hpScale: hpScale
   };
