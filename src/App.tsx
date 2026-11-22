@@ -10,7 +10,7 @@ function App() {
     <div className="app">
       <header className="hud">
         <div className="brand">
-          {/* <img className="brand-logo" src={netwardLogo} alt="NetWard logo" /> */}
+          <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
           <span>
             <small>Security operations · 12-wave shift</small>
           </span>
