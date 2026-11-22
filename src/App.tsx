@@ -12,7 +12,6 @@ function App() {
         <div className="brand">
           <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
           <span>
-            {/* NetWard */}
             <small>Security operations · 12-wave shift</small>
           </span>
         </div>
