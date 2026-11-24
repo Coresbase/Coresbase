@@ -648,3 +648,34 @@ export const PerimeterCore = (function () {
   };
 })();
 
+export type CoreTower = {
+  id: number
+  type: string
+  c: number
+  r: number
+  level: number
+  branch: 'alpha' | 'beta' | null
+  targetMode: 'first' | 'last' | 'strongest' | 'weakest'
+}
+
+export type CoreGame = {
+  recordEvents: boolean
+  money: number
+  integrity: number
+  wave: number
+  state: 'build' | 'wave' | 'won' | 'lost'
+  towers: CoreTower[]
+  events: { type: string; [key: string]: unknown }[]
+  place(type: string, c: number, r: number):
+    | { ok: true; tower: CoreTower }
+    | { ok: false; reason: string }
+  upgrade(id: number): { ok: boolean }
+  chooseBranch(id: number, branch: 'alpha' | 'beta'): { ok: boolean }
+  setTargetMode(id: number, mode: 'first' | 'last' | 'strongest' | 'weakest'): boolean
+  emit(event: { type: string; [key: string]: unknown }): void
+}
+
+export function createGame(seed = 1): CoreGame {
+  return new PerimeterCore.Game(seed) as CoreGame
+}
+
