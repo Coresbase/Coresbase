@@ -21,7 +21,11 @@ export function mountGame() {
     text: cvar('--text'), muted: cvar('--muted'), def: cvar('--defense'), threat: cvar('--threat'),
     money: cvar('--money'), core: cvar('--core')
   };
-  const ENEMY_COLOR = { phish: C.threat, botnet: '#ff9f5c', malware: '#ff4d88', zeroday: '#c58bff', ransomware: '#ff3b3b' };
+  const ENEMY_COLOR = {
+    phish: C.threat, botnet: '#ff9f5c', malware: '#ff4d88', zeroday: '#c58bff', ransomware: '#ff3b3b',
+    worm: '#8ee05b', wormling: '#b5f08d', ddos: '#ffb65c', insider: '#ff85c8',
+    rootkit: '#44b6ff', phishingkit: '#ffd166'
+  };
   const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
   const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
@@ -171,8 +175,25 @@ export function mountGame() {
       c.quadraticCurveTo(0, 0.3, -0.28, 0);
       c.stroke();
       c.beginPath(); c.arc(0, 0, 0.08, 0, Math.PI * 2); c.fill();
+    } else if (type === 'honeypot') {
+      c.beginPath();
+      c.arc(0, 0, 0.22, 0, Math.PI * 2);
+      c.moveTo(-0.12, -0.12); c.lineTo(0.12, 0.12);
+      c.moveTo(0.12, -0.12); c.lineTo(-0.12, 0.12);
+      c.stroke();
+    } else if (type === 'patchserver') {
+      c.strokeRect(-0.24, -0.24, 0.48, 0.48);
+      c.beginPath(); c.moveTo(-0.12, 0); c.lineTo(0.12, 0); c.moveTo(0, -0.12); c.lineTo(0, 0.12); c.stroke();
+    } else if (type === 'vault') {
+      c.strokeRect(-0.24, -0.24, 0.48, 0.48);
+      c.beginPath(); c.arc(0, 0, 0.12, 0, Math.PI * 2); c.stroke();
+    } else if (type === 'hunter') {
+      c.beginPath();
+      c.moveTo(-0.26, 0.18); c.lineTo(-0.26, -0.18); c.lineTo(0.18, 0); c.closePath();
+      c.moveTo(0.18, 0); c.lineTo(0.34, 0);
+      c.stroke();
     }
-    if (type === 'firewall' || type === 'antivirus' || type === 'sandbox') {
+    if (type === 'firewall' || type === 'antivirus' || type === 'sandbox' || type === 'hunter') {
       c.save();
       c.rotate(angle || 0);
       c.translate(-(recoil || 0), 0);
@@ -210,6 +231,32 @@ export function mountGame() {
       c.beginPath(); c.moveTo(0, -0.22); c.lineTo(0.2, 0.16); c.lineTo(-0.2, 0.16); c.closePath(); c.fill();
     } else if (e.type === 'botnet') {
       c.beginPath(); c.arc(0, 0, 0.13, 0, Math.PI * 2); c.fill();
+    } else if (e.type === 'ddos') {
+      c.beginPath();
+      c.arc(0, 0, 0.12, 0, Math.PI * 2);
+      c.arc(-0.12, 0.08, 0.07, 0, Math.PI * 2);
+      c.arc(0.12, -0.08, 0.07, 0, Math.PI * 2);
+      c.fill();
+    } else if (e.type === 'worm' || e.type === 'wormling') {
+      c.beginPath();
+      c.moveTo(-0.24, 0);
+      c.bezierCurveTo(-0.12, -0.24, 0.12, 0.24, 0.24, 0);
+      c.lineWidth = e.type === 'worm' ? 0.12 : 0.07;
+      c.stroke();
+    } else if (e.type === 'insider') {
+      rr(c, -0.18, -0.18, 0.36, 0.36, 0.07); c.fill();
+      c.fillStyle = C.bg; c.fillRect(-0.04, -0.10, 0.08, 0.20);
+    } else if (e.type === 'rootkit') {
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI * 2 * i / 8;
+        c.lineTo(Math.cos(a) * 0.24, Math.sin(a) * 0.24);
+      }
+      c.closePath(); c.stroke();
+    } else if (e.type === 'phishingkit') {
+      rr(c, -0.20, -0.16, 0.40, 0.32, 0.05); c.fill();
+      c.strokeStyle = C.bg;
+      c.beginPath(); c.moveTo(-0.12, 0); c.lineTo(0, 0.10); c.lineTo(0.12, 0); c.stroke();
     } else if (e.type === 'malware') {
       c.beginPath();
       for (let i = 0; i < 6; i++) {
@@ -457,10 +504,27 @@ export function mountGame() {
     paintIcons($('shop'));
   }
 
+  function buildGlossary() {
+    let html = '<h2>Defenses</h2>';
+    P.DEF_ORDER.forEach(function (key) {
+      const item = P.DEFS[key];
+      html += '<article class="glossary-entry"><canvas class="gl" data-kind="def:' + key + '" data-s="34"></canvas>' +
+        '<div><b>' + item.name + '</b><p>' + (item.fact || item.blurb) + '</p></div></article>';
+    });
+    html += '<h2>Threats</h2>';
+    Object.keys(P.ENEMIES).forEach(function (key) {
+      const item = P.ENEMIES[key];
+      html += '<article class="glossary-entry"><canvas class="gl" data-kind="foe:' + key + '" data-s="34"></canvas>' +
+        '<div><b>' + item.name + '</b><p>' + (item.fact || item.note) + '</p></div></article>';
+    });
+    $('glossary').innerHTML = html;
+    paintIcons($('glossary'));
+  }
+
   /* ---------- inspector ---------- */
-  function statsRows(type, lvl, showNext) {
-    const s = P.towerStats(type, lvl);
-    const n = showNext && lvl < P.MAX_LEVEL ? P.towerStats(type, lvl + 1) : null;
+  function statsRows(type, lvl, showNext, branch) {
+    const s = P.towerStats(type, lvl, branch);
+    const n = showNext && lvl < P.MAX_LEVEL ? P.towerStats(type, lvl + 1, branch) : null;
     const rows = [];
     function add(lab, val, nv) { rows.push('<dt>' + lab + '</dt><dd>' + val + (nv ? ' <i>→ ' + nv + '</i>' : '') + '</dd>'); }
     add('Range', s.range.toFixed(1) + ' cells', n && n.range.toFixed(1));
@@ -489,12 +553,24 @@ export function mountGame() {
       }).join('') + '</select></label>';
   }
 
+  function branchControl(tower) {
+    const branches = P.BRANCHES[tower.type];
+    if (!branches || tower.level < P.MAX_LEVEL) return '';
+    if (tower.branch) {
+      return '<p class="branch-choice">Specialty: ' + branches[tower.branch] + '</p>';
+    }
+    return '<div class="branch-choice">' +
+      '<button type="button" class="btn" data-branch="alpha">α ' + branches.alpha + '</button>' +
+      '<button type="button" class="btn" data-branch="beta">β ' + branches.beta + '</button>' +
+      '</div>';
+  }
+
   let inspSig = '';
   function syncInspector() {
     const tw = ui.selTower ? g.getTower(ui.selTower) : null;
     if (ui.selTower && !tw) ui.selTower = null;
     const upCost = tw ? P.upgradeCost(tw.type, tw.level) : null;
-    const sig = [ui.sel, ui.selTower, tw && tw.level, tw && tw.targetMode, tw && upCost !== null && g.money >= upCost, g.state].join('|');
+    const sig = [ui.sel, ui.selTower, tw && tw.level, tw && tw.targetMode, tw && tw.branch, tw && upCost !== null && g.money >= upCost, g.state].join('|');
     if (sig === inspSig) return;
     inspSig = sig;
     const el = $('inspector');
@@ -503,8 +579,9 @@ export function mountGame() {
       const d = P.DEFS[tw.type];
       const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
       html = '<h2>Selected</h2><div class="insp-name"><span>' + d.name + '</span><span class="lv">LEVEL ' + tw.level + '/' + P.MAX_LEVEL + '</span></div>' +
-        '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true) +
+        '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true, tw.branch) +
         (P.towerStats(tw.type, tw.level).damage ? targetModeControl(tw) : '') +
+        branchControl(tw) +
         '<div class="row2"><button type="button" class="btn" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
     } else if (ui.sel) {
@@ -724,6 +801,12 @@ export function mountGame() {
     if (b && ui.started) selectDef(b.getAttribute('data-def'));
   }, { signal: lifecycle.signal });
   $('inspector').addEventListener('click', function (ev) {
+    const branch = ev.target.closest('button[data-branch]');
+    if (branch && ui.selTower) {
+      g.chooseBranch(ui.selTower, branch.getAttribute('data-branch'));
+      inspSig = '';
+      return;
+    }
     const b = ev.target.closest('button[data-act]');
     if (!b) return;
     if (b.getAttribute('data-act') === 'upgrade') upgradeSel(); else sellSel();
@@ -738,6 +821,12 @@ export function mountGame() {
   $('btn-pause').addEventListener('click', togglePause, { signal: lifecycle.signal });
   $('btn-mute').addEventListener('click', toggleMute, { signal: lifecycle.signal });
   $('btn-again').addEventListener('click', restart, { signal: lifecycle.signal });
+  $('btn-glossary').addEventListener('click', function () {
+    $('glossary-overlay').hidden = false;
+  }, { signal: lifecycle.signal });
+  $('btn-glossary-close').addEventListener('click', function () {
+    $('glossary-overlay').hidden = true;
+  }, { signal: lifecycle.signal });
   $('btn-begin').addEventListener('click', function () {
     ui.started = true;
     $('intro').hidden = true;
@@ -749,7 +838,7 @@ export function mountGame() {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (!ui.started) return;
     const k = ev.key;
-    const idx = '12345'.indexOf(k);
+    const idx = '123456789'.indexOf(k);
     if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); return; }
     switch (k) {
       case 'Escape': cancel(); break;
@@ -789,6 +878,7 @@ export function mountGame() {
   }
 
   buildShop();
+  buildGlossary();
   resize();
   window.addEventListener('resize', resize, { signal: lifecycle.signal });
   const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;
