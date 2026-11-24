@@ -5,6 +5,8 @@ import './App.css'
 
 function App() {
   const [drawerPinned, setDrawerPinned] = useState(false)
+
+  const [drawerOpen, setDrawerOpen] = useState(false)
   useEffect(() => mountGame(), [])
 
   return (
@@ -108,15 +110,32 @@ function App() {
           </div>
         </div>
 
-        <aside className={`game-drawer${drawerPinned ? ' pinned' : ''}`} id="game-drawer">
+        <aside
+          className={`game-drawer${drawerPinned ? ' pinned' : ''}${drawerOpen ? ' open' : ''}`}
+          id="game-drawer"
+          onMouseEnter={() => setDrawerOpen(true)}
+          onMouseLeave={() => setDrawerOpen(false)}
+          onFocusCapture={() => setDrawerOpen(true)}
+          onBlurCapture={(event) => {
+            const focusRemainsInDrawer =
+              event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+            if (!drawerPinned && !focusRemainsInDrawer) {
+              setDrawerOpen(false)
+            }
+          }}
+        >
           <button
             className="drawer-handle"
             id="drawer-toggle"
             type="button"
             aria-label={drawerPinned ? 'Close game controls drawer' : 'Open game controls drawer'}
             aria-controls="drawer-content"
-            aria-expanded={drawerPinned}
-            onClick={() => setDrawerPinned((pinned) => !pinned)}
+            aria-expanded={drawerPinned || drawerOpen}
+            onClick={() => {
+              const nextPinned = !drawerPinned
+              setDrawerPinned(nextPinned)
+              setDrawerOpen(nextPinned)
+            }}
           >
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M7.5 4.5 13 10l-5.5 5.5" />
