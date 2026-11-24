@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
 import netwardLogo from './assets/coresbase.png'
 import { mountGame } from './game/renderer'
+import type { SaveV1 } from './game/save'
 import './App.css'
 
-function App() {
+type AppProps = {
+  initialSave?: SaveV1 | null
+  onSave?: (save: SaveV1) => void
+  onResetSave?: () => void
+}
+
+function App({ initialSave = null, onSave, onResetSave }: AppProps) {
   const [drawerPinned, setDrawerPinned] = useState(false)
-  useEffect(() => mountGame(), [])
+  useEffect(() => mountGame(initialSave, onSave, onResetSave), [initialSave, onSave, onResetSave])
 
   return (
     <div className="app" id="game-app">

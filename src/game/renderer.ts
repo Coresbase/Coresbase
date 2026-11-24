@@ -1,9 +1,14 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { PerimeterCore } from './core'
+import { exportSave, loadSave, type SaveV1 } from './save'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
-export function mountGame() {
+export function mountGame(
+  initialSave: SaveV1 | null = null,
+  onSave?: (save: SaveV1) => void,
+  onResetSave?: () => void,
+) {
   const lifecycle = new AbortController();
   const P = PerimeterCore;
   const $ = function (id) {
@@ -29,8 +34,8 @@ export function mountGame() {
   const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
   const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
-  let g = newGame();
-  const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: false, muted: false, shake: 0, coreFlash: 0 };
+  let g = initialSave ? loadSave(initialSave) : newGame();
+  const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave?.completed), muted: false, shake: 0, coreFlash: 0 };
   let particles = [];
   let leakMarks = [];
   let cs = 40;
@@ -690,6 +695,7 @@ export function mountGame() {
     if (!evs.length) return;
     g.events = [];
     const now = performance.now();
+    let waveCleared = false;
     for (let i = 0; i < evs.length; i++) {
       const e = evs[i];
       switch (e.type) {
@@ -720,9 +726,20 @@ export function mountGame() {
           showWaveBanner('Wave ' + e.wave + ' called early');
           beep(260, 0.3, 'sawtooth', 0.06, 440);
           break;
-        case 'clear': toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200); beep(523, 0.14, 'triangle', 0.05, 784); break;
+        case 'clear':
+          waveCleared = true;
+          toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200);
+          beep(523, 0.14, 'triangle', 0.05, 784);
+          break;
         case 'won': showOutro(true); break;
         case 'lost': showOutro(false); break;
+      }
+    }
+    if (waveCleared && onSave) {
+      try {
+        onSave(exportSave(g));
+      } catch {
+        toast('Progress could not be saved in this browser.');
       }
     }
   }
@@ -756,6 +773,13 @@ export function mountGame() {
   function cycleSpeed() { ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 3 : 1; }
   function toggleMute() { ui.muted = !ui.muted; if (!ui.muted) ensureAudio(); }
   function restart() {
+    if (onResetSave) {
+      try {
+        onResetSave();
+      } catch {
+        toast('The previous save could not be cleared.');
+      }
+    }
     g = newGame();
     particles = [];
     leakMarks = [];
@@ -879,6 +903,7 @@ export function mountGame() {
 
   buildShop();
   buildGlossary();
+  if (initialSave?.completed) $('intro').hidden = true;
   resize();
   window.addEventListener('resize', resize, { signal: lifecycle.signal });
   const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;

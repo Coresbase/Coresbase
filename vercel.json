@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    { "source": "/play", "destination": "/" },
+    { "source": "/login", "destination": "/" },
+    { "source": "/signup", "destination": "/" }
+  ]
+}
+ 
