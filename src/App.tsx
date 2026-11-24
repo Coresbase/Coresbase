@@ -1,13 +1,14 @@
-import { useEffect } from 'react' 
-import netwardLogo from './assets/netward.png'
+import { useEffect, useState } from 'react'
+import netwardLogo from './assets/coresbase.png'
 import { mountGame } from './game/renderer'
 import './App.css'
 
 function App() {
+  const [drawerPinned, setDrawerPinned] = useState(false)
   useEffect(() => mountGame(), [])
 
   return (
-    <div className="app">
+    <div className="app" id="game-app">
       <header className="hud">
         <div className="brand">
           <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
@@ -48,6 +49,9 @@ function App() {
           <button className="btn" id="btn-mute" type="button" title="Sound (M)">
             Sound on
           </button>
+          <button className="btn" id="btn-glossary" type="button">
+            Glossary
+          </button>
         </div>
       </header>
 
@@ -56,11 +60,20 @@ function App() {
           <canvas id="board" aria-label="Network defense grid" />
           <div className="toast" id="toast" role="status" aria-live="polite" />
           <div className="wave-banner" id="wave-banner" role="status" aria-live="polite" />
+          <div className="overlay" id="glossary-overlay" hidden>
+            <div className="card glossary-card">
+              <h1>Security glossary</h1>
+              <div className="glossary-grid" id="glossary" />
+              <button className="btn primary" id="btn-glossary-close" type="button">
+                Close
+              </button>
+            </div>
+          </div>
 
           <div className="overlay" id="intro">
             <div className="card">
               <img className="intro-logo" src={netwardLogo} alt="" />
-              <h1>NetWard</h1>
+              <h1>Coresbase</h1>
               <p className="lede">You are the on-call security analyst.</p>
               <p>
                 Threats come in from the Internet and follow the lane to the Core. Build defenses
@@ -76,7 +89,7 @@ function App() {
                 Begin shift
               </button>
               <p className="keys">
-                Keys: 1–5 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
+                Keys: 1–9 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
                 · Esc cancel
               </p>
             </div>
@@ -95,16 +108,32 @@ function App() {
           </div>
         </div>
 
-        <aside className="panel">
-          <section className="box">
-            <h2>Defenses</h2>
-            <div className="shop" id="shop" />
-          </section>
-          <section className="box" id="inspector" aria-live="polite" />
-          <section className="box">
-            <h2 id="foe-title">Next wave</h2>
-            <div id="foes" />
-          </section>
+        <aside className={`game-drawer${drawerPinned ? ' pinned' : ''}`} id="game-drawer">
+          <button
+            className="drawer-handle"
+            id="drawer-toggle"
+            type="button"
+            aria-label={drawerPinned ? 'Close game controls drawer' : 'Open game controls drawer'}
+            aria-controls="drawer-content"
+            aria-expanded={drawerPinned}
+            onClick={() => setDrawerPinned((pinned) => !pinned)}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7.5 4.5 13 10l-5.5 5.5" />
+            </svg>
+            <span>Game controls</span>
+          </button>
+          <div className="drawer-content" id="drawer-content">
+            <section className="box">
+              <h2>Defenses</h2>
+              <div className="shop" id="shop" />
+            </section>
+            <section className="box" id="inspector" aria-live="polite" />
+            <section className="box">
+              <h2 id="foe-title">Next wave</h2>
+              <div id="foes" />
+            </section>
+          </div>
         </aside>
       </main>
     </div>

@@ -1,4 +1,4 @@
-# NetWard
+# Coresbase
 
 A `12-wave` network-defense game where security concepts drive the gameplay.
 

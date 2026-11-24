@@ -25,52 +25,99 @@ export const PerimeterCore = (function () {
     firewall: {
       key: 'firewall', name: 'Firewall', hotkey: '1', cost: 50,
       range: 2.6, damage: 9, rate: 0.45,
-      blurb: 'Fast, cheap packet filter. Struggles against armored malware.'
+      blurb: 'Fast, cheap packet filter. Struggles against armored malware.',
+      fact: 'Firewalls filter traffic using rules based on addresses, ports and network protocols.'
     },
     antivirus: {
       key: 'antivirus', name: 'Antivirus', hotkey: '2', cost: 90,
       range: 3.6, damage: 34, rate: 1.3,
       bonus: { tag: 'malware', mult: 2 },
-      blurb: 'Slow, heavy signature hits. Double damage to malware.'
+      blurb: 'Slow, heavy signature hits. Double damage to malware.',
+      fact: 'Antivirus compares files and processes with known malware signatures and suspicious behaviour.'
     },
     sandbox: {
       key: 'sandbox', name: 'Sandbox', hotkey: '3', cost: 110,
       range: 2.5, damage: 16, rate: 1.2, splash: 1.1,
-      blurb: 'Detonates code in an area. Best against swarms.'
+      blurb: 'Detonates code in an area. Best against swarms.',
+      fact: 'Sandboxes run suspicious code in isolation so analysts can observe it safely.'
     },
     ratelimiter: {
       key: 'ratelimiter', name: 'Rate Limiter', hotkey: '4', cost: 60,
       range: 2.3, slow: 0.4,
-      blurb: 'Throttles all traffic in range. Deals no damage.'
+      blurb: 'Throttles all traffic in range. Deals no damage.',
+      fact: 'Rate limiting controls how often a service accepts requests to prevent overload.'
     },
     ids: {
       key: 'ids', name: 'IDS Sensor', hotkey: '5', cost: 70,
       range: 3.0, vuln: 0.2, reveal: true,
-      blurb: 'Exposes stealth threats and marks targets for extra damage.'
+      blurb: 'Exposes stealth threats and marks targets for extra damage.',
+      fact: 'Intrusion detection systems monitor activity and raise alerts when patterns suggest an attack.'
+    },
+    honeypot: {
+      key: 'honeypot', name: 'Honeypot', hotkey: '6', cost: 95,
+      range: 2.8, lure: 0.18,
+      blurb: 'Creates a tempting target zone that slows nearby threats.',
+      fact: 'Honeypots attract attackers to decoy systems while defenders observe their behaviour.'
+    },
+    patchserver: {
+      key: 'patchserver', name: 'Patch Server', hotkey: '7', cost: 120,
+      range: 0, repair: 2,
+      blurb: 'Repairs core integrity at the end of each wave.',
+      fact: 'Patch management reduces risk by applying fixes before attackers can exploit known flaws.'
+    },
+    vault: {
+      key: 'vault', name: 'Encryption Vault', hotkey: '8', cost: 125,
+      range: 3.2, shield: 0,
+      blurb: 'Protects nearby defenses from disable effects.',
+      fact: 'Encryption protects sensitive data even when systems or storage devices are compromised.'
+    },
+    hunter: {
+      key: 'hunter', name: 'Threat Hunter', hotkey: '9', cost: 130,
+      range: 5.2, damage: 22, rate: 1.05, stealthHit: true,
+      blurb: 'A long-range analyst who detects and hits stealth threats without an IDS.',
+      fact: 'Threat hunting proactively searches for signs of intrusion instead of waiting for an alert.'
     }
   };
-  const DEF_ORDER = ['firewall', 'antivirus', 'sandbox', 'ratelimiter', 'ids'];
+  const DEF_ORDER = ['firewall', 'antivirus', 'sandbox', 'ratelimiter', 'ids', 'honeypot', 'patchserver', 'vault', 'hunter'];
+
+  const BRANCHES = {
+    firewall: { alpha: 'Breach Breaker', beta: 'Packet Stabilizer' },
+    antivirus: { alpha: 'Deep Scan', beta: 'Rapid Signatures' },
+    sandbox: { alpha: 'Blast Radius', beta: 'Detonation Speed' },
+    ratelimiter: { alpha: 'Hard Throttle', beta: 'Wide Coverage' },
+    ids: { alpha: 'Vulnerability Mark', beta: 'Deep Reveal' },
+    honeypot: { alpha: 'Sticky Decoy', beta: 'Wide Decoy' },
+    patchserver: { alpha: 'Emergency Repair', beta: 'Redundant Patches' },
+    vault: { alpha: 'Wide Shield', beta: 'Signal Hardened' },
+    hunter: { alpha: 'Critical Trace', beta: 'Rapid Hunt' }
+  };
 
   const ENEMIES = {
-    phish:      { key: 'phish',      name: 'Phishing',    hp: 30,   speed: 2.1,  reward: 5,   leak: 1, armor: 0, tags: [],          note: 'Fast and fragile.' },
-    botnet:     { key: 'botnet',     name: 'Botnet node', hp: 12,   speed: 1.7,  reward: 2,   leak: 1, armor: 0, tags: [],          note: 'Arrives in large swarms.' },
-    malware:    { key: 'malware',    name: 'Malware',     hp: 130,  speed: 1.05, reward: 12,  leak: 2, armor: 3, tags: ['malware'], note: 'Armored. Shrugs off weak shots.' },
-    zeroday:    { key: 'zeroday',    name: 'Zero-day',    hp: 75,   speed: 1.5,  reward: 16,  leak: 2, armor: 0, tags: [],          note: 'Stealth. Only an IDS Sensor reveals it.', stealth: true },
-    ransomware: { key: 'ransomware', name: 'Ransomware',  hp: 1000, speed: 0.65, reward: 100, leak: 8, armor: 5, tags: ['malware'], note: 'Boss. Slow, huge, devastating if it lands.', boss: true }
+    phish:      { key: 'phish',      name: 'Phishing',    hp: 30,   speed: 2.1,  reward: 5,   leak: 1, armor: 0, tags: [],          note: 'Fast and fragile.', fact: 'Phishing tricks people into revealing data or approving actions through deceptive messages.' },
+    botnet:     { key: 'botnet',     name: 'Botnet node', hp: 12,   speed: 1.7,  reward: 2,   leak: 1, armor: 0, tags: [],          note: 'Arrives in large swarms.', fact: 'A botnet is a network of compromised devices controlled to act in coordination.' },
+    malware:    { key: 'malware',    name: 'Malware',     hp: 130,  speed: 1.05, reward: 12,  leak: 2, armor: 3, tags: ['malware'], note: 'Armored. Shrugs off weak shots.', fact: 'Malware is software designed to harm, observe or control a computer system.' },
+    zeroday:    { key: 'zeroday',    name: 'Zero-day',    hp: 75,   speed: 1.5,  reward: 16,  leak: 2, armor: 0, tags: [],          note: 'Stealth. Only an IDS Sensor reveals it.', fact: 'A zero-day exploits a vulnerability before the vendor or defenders have a fix.', stealth: true },
+    ransomware: { key: 'ransomware', name: 'Ransomware',  hp: 1000, speed: 0.65, reward: 100, leak: 8, armor: 5, tags: ['malware'], note: 'Boss. Slow, huge, devastating if it lands.', fact: 'Ransomware encrypts or locks data and demands payment for restoration.', boss: true },
+    worm: { key: 'worm', name: 'Worm', hp: 48, speed: 1.45, reward: 7, leak: 2, armor: 0, tags: [], note: 'Splits into two wormlings when defeated.', fact: 'Worms spread between systems automatically, often using vulnerabilities or exposed services.' },
+    wormling: { key: 'wormling', name: 'Wormling', hp: 18, speed: 1.7, reward: 2, leak: 1, armor: 0, tags: [], note: 'A small piece of a defeated worm.', fact: 'A worm is a type of malware that spreads across systems without needing a host file.' },
+    ddos: { key: 'ddos', name: 'DDoS swarm', hp: 8, speed: 1.25, reward: 1, leak: 1, armor: 0, tags: [], note: 'Huge swarms with almost no health.', fact: 'Distributed denial-of-service attacks overwhelm a service with traffic from many sources.' },
+    insider: { key: 'insider', name: 'Insider', hp: 90, speed: 1.2, reward: 14, leak: 3, armor: 1, tags: [], note: 'Spawns mid-lane, past outer defenses.', fact: 'Insider threats misuse legitimate access that has already been granted by an organization.' },
+    rootkit: { key: 'rootkit', name: 'Rootkit', hp: 180, speed: 0.85, reward: 22, leak: 3, armor: 2, tags: ['malware'], note: 'Heals nearby threats as it advances.', fact: 'Rootkits hide malicious code at a deep system level and can make it hard to detect.' },
+    phishingkit: { key: 'phishingkit', name: 'Phishing kit', hp: 55, speed: 1.35, reward: 10, leak: 2, armor: 0, tags: [], note: 'Temporarily disables one nearby defense.', fact: 'Phishing kits package ready-made fake pages and messages for credential theft campaigns.' }
   };
 
   // [type, count, seconds between spawns, seconds before the group starts]
   const WAVES = [
     [['phish', 8, 0.9, 0]],
-    [['phish', 8, 0.8, 0], ['botnet', 10, 0.35, 8]],
+    [['phish', 8, 0.8, 0], ['botnet', 10, 0.35, 8], ['ddos', 25, 0.12, 12]],
     [['botnet', 20, 0.3, 0], ['phish', 6, 0.8, 7]],
-    [['malware', 4, 1.8, 0], ['phish', 8, 0.7, 4]],
-    [['zeroday', 6, 1.2, 0], ['botnet', 12, 0.3, 8]],
-    [['malware', 6, 1.5, 0], ['zeroday', 4, 1.4, 6]],
+    [['malware', 4, 1.8, 0], ['phish', 8, 0.7, 4], ['worm', 4, 1.4, 12]],
+    [['zeroday', 6, 1.2, 0], ['botnet', 12, 0.3, 8], ['insider', 3, 2.2, 12]],
+    [['malware', 6, 1.5, 0], ['zeroday', 4, 1.4, 6], ['rootkit', 3, 2.5, 10]],
     [['botnet', 30, 0.2, 0], ['phish', 10, 0.6, 6]],
-    [['ransomware', 1, 1, 0], ['malware', 6, 1.6, 3]],
+    [['ransomware', 1, 1, 0], ['malware', 6, 1.6, 3], ['phishingkit', 4, 2.0, 8]],
     [['zeroday', 10, 0.9, 0], ['phish', 12, 0.6, 5]],
-    [['malware', 10, 1.2, 0], ['botnet', 25, 0.22, 6], ['zeroday', 6, 1, 9]],
+    [['malware', 10, 1.2, 0], ['botnet', 25, 0.22, 6], ['zeroday', 6, 1, 9], ['rootkit', 4, 2.1, 13]],
     [['phish', 25, 0.35, 0], ['malware', 8, 1.2, 4], ['zeroday', 8, 0.9, 8]],
     [['ransomware', 2, 6, 0], ['malware', 8, 1.1, 2], ['zeroday', 8, 0.9, 6], ['botnet', 30, 0.2, 10]]
   ];
@@ -127,18 +174,27 @@ export const PerimeterCore = (function () {
 
   function isPathCell(c, r) { return !!PATH.cells[c + ',' + r]; }
 
-  function towerStats(type, level) {
+  function towerStats(type, level, branch) {
     const d = DEFS[type];
     const l = level - 1;
+    const repair = d.repair ? d.repair + (l > 0 ? l : 0) : 0;
     return {
-      range: d.range + 0.3 * l,
-      damage: d.damage ? d.damage * (1 + 0.7 * l) : 0,
-      rate: d.rate ? d.rate * Math.pow(0.92, l) : 0,
-      splash: d.splash || 0,
-      slow: d.slow ? Math.min(0.7, d.slow + 0.1 * l) : 0,
-      vuln: d.vuln ? d.vuln + 0.07 * l : 0,
+      range: d.range + 0.3 * l +
+        (branch === 'beta' && ['ratelimiter', 'ids', 'honeypot', 'vault'].includes(type) ? 0.8 : 0),
+      damage: d.damage ? d.damage * (1 + 0.7 * l) *
+        (branch === 'alpha' && ['firewall', 'antivirus', 'hunter'].includes(type) ? 1.35 : 1) : 0,
+      rate: d.rate ? d.rate * Math.pow(0.92, l) *
+        (branch === 'beta' && ['antivirus', 'sandbox', 'hunter'].includes(type) ? 0.72 : 1) : 0,
+      splash: (d.splash || 0) + (branch === 'alpha' && type === 'sandbox' ? 0.5 : 0),
+      slow: d.slow ? Math.min(0.7, d.slow + 0.1 * l + (branch === 'alpha' && type === 'ratelimiter' ? 0.15 : 0)) : 0,
+      vuln: d.vuln ? d.vuln + 0.07 * l + (branch === 'alpha' && type === 'ids' ? 0.1 : 0) : 0,
+      lure: d.lure ? d.lure + 0.05 * l + (branch === 'alpha' && type === 'honeypot' ? 0.12 : 0) : 0,
+      repair: repair + (branch === 'alpha' && type === 'patchserver' ? 3 : branch === 'beta' && type === 'patchserver' ? 1 : 0),
+      shield: d.shield !== undefined ? d.shield : 0,
+      reveal: d.reveal || d.stealthHit || false,
+      stealthHit: !!d.stealthHit,
       bonus: d.bonus || null,
-      reveal: !!d.reveal
+      branch: branch || null
     };
   }
 
@@ -221,7 +277,8 @@ export const PerimeterCore = (function () {
     const t = {
       id: this.nextId++, type: type, c: c, r: r,
       x: c + 0.5, y: r + 0.5, level: 1, cd: 0.2,
-      invested: cost, angle: 0, flash: 0, recoil: 0, targetMode: 'first'
+      invested: cost, angle: 0, flash: 0, recoil: 0, targetMode: 'first',
+      branch: null, disabled: 0
     };
     this.towers.push(t);
     this.stats.built++;
@@ -239,6 +296,15 @@ export const PerimeterCore = (function () {
     t.invested += cost;
     t.level++;
     this.emit({ type: 'upgrade', x: t.x, y: t.y });
+    return { ok: true, tower: t };
+  };
+
+  Game.prototype.chooseBranch = function (id, branch) {
+    const t = this.getTower(id);
+    if (!t || t.level !== MAX_LEVEL || t.branch) return { ok: false, reason: 'invalid' };
+    if (branch !== 'alpha' && branch !== 'beta') return { ok: false, reason: 'invalid' };
+    t.branch = branch;
+    this.emit({ type: 'branch', x: t.x, y: t.y, branch: branch });
     return { ok: true, tower: t };
   };
 
@@ -295,7 +361,7 @@ export const PerimeterCore = (function () {
     const d = ENEMIES[type];
     const scale = hpScale(wave);
     const p = posAt(0);
-    this.enemies.push({
+    const enemy = {
       id: this.nextId++, type: type,
       wave: wave,
       hp: d.hp * scale, maxHp: d.hp * scale,
@@ -303,7 +369,28 @@ export const PerimeterCore = (function () {
       reward: d.reward, leak: d.leak, stealth: !!d.stealth,
       dist: 0, x: p.x, y: p.y,
       slow: 1, vuln: 1, revealed: !d.stealth, dead: false, hitFlash: 0
-    });
+    };
+    if (type === 'insider') {
+      enemy.dist = PATH.total * 0.45;
+      const mid = posAt(enemy.dist);
+      enemy.x = mid.x;
+      enemy.y = mid.y;
+    }
+    this.enemies.push(enemy);
+  };
+
+  Game.prototype.spawnSplit = function (parent) {
+    const d = ENEMIES.wormling;
+    for (let i = 0; i < 2; i++) {
+      this.enemies.push({
+        id: this.nextId++, type: 'wormling', wave: parent.wave,
+        hp: d.hp * hpScale(parent.wave), maxHp: d.hp * hpScale(parent.wave),
+        speed: d.speed, armor: d.armor, tags: d.tags,
+        reward: d.reward, leak: d.leak, stealth: false,
+        dist: parent.dist + (i === 0 ? -0.25 : 0.25), x: parent.x, y: parent.y,
+        slow: 1, vuln: 1, revealed: true, dead: false, hitFlash: 0
+      });
+    }
   };
 
   Game.prototype.damage = function (e, base, bonus) {
@@ -318,6 +405,7 @@ export const PerimeterCore = (function () {
       this.money += e.reward;
       this.stats.kills++;
       this.emit({ type: 'kill', x: e.x, y: e.y, reward: e.reward, kind: e.type });
+      if (e.type === 'worm') this.spawnSplit(e);
     }
   };
 
@@ -389,8 +477,9 @@ export const PerimeterCore = (function () {
     }
     for (i = 0; i < this.towers.length; i++) {
       t = this.towers[i];
-      s = towerStats(t.type, t.level);
-      if (!s.slow && !s.reveal && !s.vuln) continue;
+      if (t.disabled > 0) t.disabled = Math.max(0, t.disabled - dt);
+      s = towerStats(t.type, t.level, t.branch);
+      if (!s.slow && !s.reveal && !s.vuln && !s.lure && !s.shield) continue;
       const r2 = s.range * s.range;
       for (j = 0; j < this.enemies.length; j++) {
         e = this.enemies[j];
@@ -398,8 +487,33 @@ export const PerimeterCore = (function () {
         dy = e.y - t.y;
         if (dx * dx + dy * dy > r2) continue;
         if (s.slow) e.slow = Math.min(e.slow, 1 - s.slow);
+        if (s.lure) e.slow = Math.min(e.slow, 1 - s.lure);
         if (s.reveal) e.revealed = true;
         if (s.vuln) e.vuln = Math.max(e.vuln, 1 + s.vuln);
+      }
+      if (s.shield !== undefined && s.range > 0) {
+        for (j = 0; j < this.towers.length; j++) {
+          const nearby = this.towers[j];
+          if (nearby.id === t.id) continue;
+          const sx = nearby.x - t.x;
+          const sy = nearby.y - t.y;
+          if (sx * sx + sy * sy <= s.range * s.range) nearby.disabled = 0;
+        }
+      }
+    }
+
+    // Rootkits heal threats close to them.
+    for (i = 0; i < this.enemies.length; i++) {
+      e = this.enemies[i];
+      if (e.dead || e.type !== 'rootkit') continue;
+      for (j = 0; j < this.enemies.length; j++) {
+        const other = this.enemies[j];
+        if (other.dead || other.id === e.id) continue;
+        dx = other.x - e.x;
+        dy = other.y - e.y;
+        if (dx * dx + dy * dy <= 2.25 && other.hp < other.maxHp) {
+          other.hp = Math.min(other.maxHp, other.hp + 6 * dt);
+        }
       }
     }
 
@@ -417,11 +531,37 @@ export const PerimeterCore = (function () {
       const p = posAt(e.dist);
       e.x = p.x;
       e.y = p.y;
+      if (e.type === 'phishingkit' && !e.kitUsed) {
+        let nearest = null;
+        let nearestDist = Infinity;
+        for (j = 0; j < this.towers.length; j++) {
+          t = this.towers[j];
+          dx = t.x - e.x;
+          dy = t.y - e.y;
+          const distance = dx * dx + dy * dy;
+          if (distance < nearestDist && t.type !== 'vault') {
+            nearest = t;
+            nearestDist = distance;
+          }
+        }
+        if (nearest && nearestDist <= 9) {
+          const vaultProtected = this.towers.some(function (other) {
+            if (other.type !== 'vault') return false;
+            const vx = nearest.x - other.x;
+            const vy = nearest.y - other.y;
+            return vx * vx + vy * vy <= towerStats('vault', other.level, other.branch).range ** 2;
+          });
+          if (!vaultProtected) nearest.disabled = 4;
+          e.kitUsed = true;
+          this.emit({ type: 'disable', x: nearest.x, y: nearest.y });
+        }
+      }
     }
 
     // Towers fire
     for (i = 0; i < this.towers.length; i++) {
       t = this.towers[i];
+      if (t.disabled > 0) continue;
       if (t.flash > 0) t.flash -= dt;
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 1.8);
       s = towerStats(t.type, t.level);
@@ -479,6 +619,16 @@ export const PerimeterCore = (function () {
         this.money += bonus;
         this.emit({ type: 'clear', wave: wave, bonus: bonus });
       }
+      let repair = 0;
+      for (let i = 0; i < this.towers.length; i++) {
+        if (this.towers[i].type === 'patchserver') {
+          repair += towerStats('patchserver', this.towers[i].level, this.towers[i].branch).repair;
+        }
+      }
+      if (repair > 0) {
+        this.integrity = Math.min(START_INTEGRITY, this.integrity + repair);
+        this.emit({ type: 'repair', amount: repair });
+      }
       this.pendingClears = [];
       if (this.wave >= WAVES.length) {
         this.state = 'won';
@@ -492,7 +642,7 @@ export const PerimeterCore = (function () {
   return {
     COLS: COLS, ROWS: ROWS, WAYPOINTS: WAYPOINTS, CORE_CELL: CORE_CELL,
     PATH: PATH, DEFS: DEFS, DEF_ORDER: DEF_ORDER, ENEMIES: ENEMIES, WAVES: WAVES,
-    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, earlyWaveBonus: earlyWaveBonus,
+    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, BRANCHES: BRANCHES, earlyWaveBonus: earlyWaveBonus,
     Game: Game, posAt: posAt, isPathCell: isPathCell,
     towerStats: towerStats, upgradeCost: upgradeCost, waveSummary: waveSummary, hpScale: hpScale
   };
