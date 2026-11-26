@@ -1,12 +1,14 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { PerimeterCore } from './core'
-import { exportSave, loadSave, type SaveV1 } from './save'
+import { getMap } from './maps'
+import { exportSave, loadSave, type SaveData } from './save'
+import { readLocalLeaderboard, recordEndlessScore } from './scoreboard'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
 export function mountGame(
-  initialSave: SaveV1 | null = null,
-  onSave?: (save: SaveV1) => void,
+  initialSave: SaveData | null = null,
+  onSave?: (save: SaveData) => void,
   onResetSave?: () => void,
 ) {
   const lifecycle = new AbortController();
@@ -29,20 +31,23 @@ export function mountGame(
   const ENEMY_COLOR = {
     phish: C.threat, botnet: '#ff9f5c', malware: '#ff4d88', zeroday: '#c58bff', ransomware: '#ff3b3b',
     worm: '#8ee05b', wormling: '#b5f08d', ddos: '#ffb65c', insider: '#ff85c8',
-    rootkit: '#44b6ff', phishingkit: '#ffd166'
+    rootkit: '#44b6ff', phishingkit: '#ffd166', herder: '#ff5d52', apt: '#d3a6ff'
   };
   const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
   const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
-  let g = initialSave ? loadSave(initialSave) : newGame();
-  const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave?.completed), muted: false, shake: 0, coreFlash: 0 };
+  let config = initialSave
+    ? { mapId: initialSave.mapId, difficulty: initialSave.difficulty, mode: initialSave.mode }
+    : { mapId: P.DEFAULT_MAP_ID, difficulty: 'engineer', mode: 'campaign' };
+  let g = initialSave ? loadSave(initialSave) : newGame(config);
+  const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave), muted: false, shake: 0, coreFlash: 0 };
   let particles = [];
   let leakMarks = [];
   let cs = 40;
   let dpr = 1;
 
-  function newGame() {
-    const game = new P.Game((Math.random() * 1e9) | 0);
+  function newGame(runConfig) {
+    const game = new P.Game((Math.random() * 1e9) | 0, runConfig || config);
     game.recordEvents = true;
     return game;
   }
@@ -108,10 +113,10 @@ export function mountGame(
     const w = $('boardwrap').clientWidth;
     if (!w) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cv.style.height = (w * P.ROWS / P.COLS) + 'px';
+    cv.style.height = (w * g.map.rows / g.map.cols) + 'px';
     cv.width = Math.round(w * dpr);
-    cv.height = Math.round(w * dpr * P.ROWS / P.COLS);
-    cs = cv.width / P.COLS;
+    cv.height = Math.round(w * dpr * g.map.rows / g.map.cols);
+    cs = cv.width / g.map.cols;
   }
 
   /* ---------- drawing helpers (cell units) ---------- */
@@ -279,6 +284,17 @@ export function mountGame(
       } else {
         c.fill();
       }
+    } else if (e.type === 'herder') {
+      c.beginPath();
+      c.moveTo(0, -0.3); c.lineTo(0.28, 0); c.lineTo(0, 0.3); c.lineTo(-0.28, 0); c.closePath();
+      c.fill();
+      c.strokeStyle = '#fff0d4'; c.lineWidth = 0.045; c.stroke();
+    } else if (e.type === 'apt') {
+      c.beginPath();
+      c.arc(0, 0, 0.27, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#f0dfff'; c.lineWidth = 0.045; c.stroke();
+      c.fillStyle = C.bg; c.fillRect(-0.045, -0.045, 0.09, 0.09);
     } else if (e.type === 'ransomware') {
       rr(c, -0.3, -0.3, 0.6, 0.6, 0.08); c.fill();
       c.strokeStyle = C.bg; c.lineWidth = 0.06;
@@ -287,8 +303,9 @@ export function mountGame(
     }
     c.restore();
     if (!ghost && e.hp < e.maxHp) {
-      const w = e.type === 'ransomware' ? 0.7 : 0.46;
-      const top = e.type === 'ransomware' ? -0.42 : -0.34;
+      const boss = e.type === 'ransomware' || e.type === 'herder' || e.type === 'apt';
+      const w = boss ? 0.7 : 0.46;
+      const top = boss ? -0.42 : -0.34;
       c.fillStyle = '#000000';
       c.globalAlpha = 0.55;
       c.fillRect(e.x - w / 2, e.y + top, w, 0.07);
@@ -337,31 +354,70 @@ export function mountGame(
     c.strokeStyle = C.grid;
     c.lineWidth = 0.02;
     c.beginPath();
-    for (i = 0; i <= P.COLS; i++) { c.moveTo(i, 0); c.lineTo(i, P.ROWS); }
-    for (j = 0; j <= P.ROWS; j++) { c.moveTo(0, j); c.lineTo(P.COLS, j); }
+    for (i = 0; i <= g.map.cols; i++) { c.moveTo(i, 0); c.lineTo(i, g.map.rows); }
+    for (j = 0; j <= g.map.rows; j++) { c.moveTo(0, j); c.lineTo(g.map.cols, j); }
     c.stroke();
 
     // lane
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.strokeStyle = C.lane;
-    c.lineWidth = 0.92;
     c.beginPath();
-    for (i = 0; i < P.WAYPOINTS.length; i++) {
-      if (i === 0) c.moveTo(P.WAYPOINTS[i][0], P.WAYPOINTS[i][1]); else c.lineTo(P.WAYPOINTS[i][0], P.WAYPOINTS[i][1]);
+    for (let routeIndex = 0; routeIndex < g.map.routes.length; routeIndex++) {
+      const waypoints = g.map.routes[routeIndex].waypoints;
+      c.strokeStyle = C.lane;
+      c.lineWidth = 0.92;
+      c.beginPath();
+      for (i = 0; i < waypoints.length; i++) {
+        if (i === 0) c.moveTo(waypoints[i][0], waypoints[i][1]);
+        else c.lineTo(waypoints[i][0], waypoints[i][1]);
+      }
+      c.stroke();
+      c.strokeStyle = C.line;
+      c.lineWidth = 0.03;
+      c.setLineDash([0.16, 0.34]);
+      c.lineDashOffset = -(t || 0) * 0.0006;
+      c.stroke();
+      c.setLineDash([]);
+      label(c, routeIndex === 0 && g.map.routes.length === 1 ? 'INTERNET' : g.map.routes[routeIndex].id.toUpperCase() + ' ENTRY',
+        0.12, waypoints[0][1] - 0.34, 0.15, C.muted);
     }
-    c.stroke();
-    c.strokeStyle = C.line;
-    c.lineWidth = 0.03;
-    c.setLineDash([0.16, 0.34]);
-    c.lineDashOffset = -(t || 0) * 0.0006;
-    c.stroke();
-    c.setLineDash([]);
     c.lineCap = 'butt';
-    label(c, 'INTERNET', 0.12, 1.5, 0.2, C.muted);
+
+    for (i = 0; i < g.enemies.length; i++) {
+      e = g.enemies[i];
+      if (!e.detour) continue;
+      const targetX = e.detour.phase === 'to-decoy' ? e.detour.x : e.detour.returnX;
+      const targetY = e.detour.phase === 'to-decoy' ? e.detour.y : e.detour.returnY;
+      c.save();
+      c.strokeStyle = C.def;
+      c.lineWidth = 0.045;
+      c.setLineDash([0.12, 0.1]);
+      c.beginPath();
+      c.moveTo(e.x, e.y);
+      c.lineTo(targetX, targetY);
+      c.stroke();
+      c.setLineDash([]);
+      c.beginPath();
+      c.arc(targetX, targetY, 0.12, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    for (let regionIndex = 0; regionIndex < g.map.blockedRegions.length; regionIndex++) {
+      const region = g.map.blockedRegions[regionIndex];
+      if (g.wave >= region.opensAfterWave) continue;
+      c.fillStyle = 'rgba(126, 145, 167, .26)';
+      c.strokeStyle = 'rgba(190, 204, 221, .45)';
+      c.lineWidth = 0.035;
+      for (const [col, row] of region.cells) {
+        c.fillRect(col, row, 1, 1);
+        c.strokeRect(col + 0.08, row + 0.08, 0.84, 0.84);
+      }
+      label(c, 'LOCKED', region.cells[0][0] + 0.5, region.cells[0][1] + 0.5, 0.12, C.text, 'center');
+    }
 
     // core
-    const cc = P.CORE_CELL;
+    const cc = g.map.coreCell;
     const flash = ui.coreFlash > 0;
     c.fillStyle = flash ? '#3a1620' : '#171436';
     c.strokeStyle = flash ? C.threat : C.core;
@@ -460,9 +516,9 @@ export function mountGame(
     if (ui.paused && ui.started) {
       c.fillStyle = C.bg;
       c.globalAlpha = 0.6;
-      c.fillRect(0, 0, P.COLS, P.ROWS);
+      c.fillRect(0, 0, g.map.cols, g.map.rows);
       c.globalAlpha = 1;
-      label(c, 'PAUSED', P.COLS / 2, P.ROWS / 2, 0.7, C.text, 'center');
+      label(c, 'PAUSED', g.map.cols / 2, g.map.rows / 2, 0.7, C.text, 'center');
     }
   }
   function ring2(c, x, y, r, col) {
@@ -538,6 +594,7 @@ export function mountGame(
       add('Fire rate', (1 / s.rate).toFixed(2) + '/s', n && (1 / n.rate).toFixed(2) + '/s');
     }
     if (s.splash) add('Blast radius', s.splash.toFixed(1));
+    if (s.lure) add('Diversion', 'decoy and return');
     if (s.bonus) add('Vs ' + s.bonus.tag, '×' + s.bonus.mult);
     if (s.slow) add('Slows by', Math.round(s.slow * 100) + '%', n && Math.round(n.slow * 100) + '%');
     if (s.vuln) add('Extra damage taken', '+' + Math.round(s.vuln * 100) + '%', n && '+' + Math.round(n.vuln * 100) + '%');
@@ -604,11 +661,12 @@ export function mountGame(
   let foeSig = '';
   function syncFoes() {
     const n = g.state === 'wave' ? g.wave : g.wave + 1;
-    const sig = n + '|' + g.state;
+    const sig = n + '|' + g.state + '|' + g.config.mode;
     if (sig === foeSig) return;
     foeSig = sig;
-    $('foe-title').textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' of ' + P.WAVES.length : 'Next: wave ' + n + ' of ' + P.WAVES.length;
-    const list = P.waveSummary(n);
+    const countLabel = g.config.mode === 'endless' ? '∞' : g.waveLimit;
+    $('foe-title').textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' of ' + countLabel : 'Next: wave ' + n + ' of ' + countLabel;
+    const list = P.waveSummary(n, g.config.mode);
     let html = '';
     list.forEach(function (it) {
       const d = P.ENEMIES[it.type];
@@ -623,17 +681,21 @@ export function mountGame(
   /* ---------- HUD ---------- */
   let hudSig = '';
   function syncHud() {
-    const sig = [g.integrity, g.money, g.wave, g.state, ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
+    const sig = [g.integrity, g.money, g.wave, g.state, g.config.mapId, g.config.difficulty, g.config.mode, ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
     if (sig === hudSig) return;
     hudSig = sig;
+    const mapName = g.map.name;
+    const difficultyName = P.DIFFICULTIES[g.config.difficulty].name;
+    $('hud-run').textContent = mapName + ' · ' + difficultyName + ' · ' + P.MODES[g.config.mode];
     $('hud-int').textContent = g.integrity + '/' + P.START_INTEGRITY;
     const pct = Math.max(0, g.integrity / P.START_INTEGRITY);
     $('hud-bar').style.width = (pct * 100) + '%';
     $('hud-meter').classList.toggle('low', pct <= 0.3);
     $('hud-money').textContent = '$' + g.money;
-    $('hud-wave').textContent = g.wave + '/' + P.WAVES.length;
+    const waveCountLabel = g.config.mode === 'endless' ? '∞' : g.waveLimit;
+    $('hud-wave').textContent = g.wave + '/' + waveCountLabel;
     const callEarly = $('btn-call-early');
-    callEarly.hidden = g.state !== 'wave' || g.wave >= P.WAVES.length;
+    callEarly.hidden = g.state !== 'wave' || g.wave >= g.waveLimit;
     if (!callEarly.hidden) {
       const nextWave = g.wave + 1;
       callEarly.textContent = 'Call wave ' + nextWave + ' early · +$' + P.earlyWaveBonus(nextWave);
@@ -641,7 +703,9 @@ export function mountGame(
     const b = $('btn-wave');
     if (g.state === 'build') {
       b.disabled = !ui.started;
-      b.textContent = g.wave + 1 >= P.WAVES.length ? 'Start final wave' : 'Start wave ' + (g.wave + 1);
+      b.textContent = g.config.mode === 'campaign' && g.wave + 1 >= g.waveLimit
+        ? 'Start final wave'
+        : 'Start wave ' + (g.wave + 1);
     } else {
       b.disabled = true;
       b.textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' running' : 'Shift over';
@@ -665,22 +729,45 @@ export function mountGame(
   function writeBest(b) { try { localStorage.setItem(BEST_KEY, JSON.stringify(b)); } catch { /* storage is optional */ } }
 
   function showOutro(won) {
-    const cleared = won ? P.WAVES.length : Math.max(0, g.wave - 1);
+    const cleared = won ? g.waveLimit : Math.max(0, g.wave - 1);
     const best = readBest();
     best.cleared = Math.max(best.cleared, cleared);
     if (won) best.wins = (best.wins || 0) + 1;
     writeBest(best);
     const title = $('outro-title');
-    title.textContent = won ? 'Shift complete' : 'Core breached';
+    title.textContent = g.config.mode === 'endless'
+      ? 'Endless run over'
+      : won ? 'Shift complete' : 'Core breached';
     title.className = won ? 'win' : 'loss';
-    $('outro-lede').textContent = won ? 'All 12 waves held. You saved the Network.' : 'The core ran out of integrity. Review what got through and try again.';
+    let extraStats = '';
+    if (g.config.mode === 'endless') {
+      try {
+        const score = recordEndlessScore(g.config, {
+          wave: g.wave,
+          kills: g.stats.kills,
+          integrity: g.integrity,
+        });
+        extraStats = '<dt>Run score</dt><dd>' + (g.wave * 100 + g.stats.kills * 10 + g.integrity * 25) +
+          '</dd><dt>Local best</dt><dd>' + score.score + ' · wave ' + score.wave + '</dd>';
+      } catch {
+        toast('Endless score could not be saved locally.');
+      }
+    }
+    $('outro-lede').textContent = g.config.mode === 'endless'
+      ? 'Your local score is based on waves reached, threats stopped, and core integrity.'
+      : won
+        ? 'All ' + g.waveLimit + ' waves held. You saved the Network.'
+        : 'The core ran out of integrity. Review what got through and try again.';
     $('outro-stats').innerHTML =
-      '<dt>Waves cleared</dt><dd>' + cleared + ' / ' + P.WAVES.length + '</dd>' +
+      '<dt>Waves cleared</dt><dd>' + cleared + ' / ' + (g.config.mode === 'endless' ? '∞' : g.waveLimit) + '</dd>' +
       '<dt>Threats blocked</dt><dd>' + g.stats.kills + '</dd>' +
       '<dt>Threats leaked</dt><dd>' + g.stats.leaks + '</dd>' +
       '<dt>Defenses built</dt><dd>' + g.stats.built + '</dd>' +
       '<dt>Core integrity left</dt><dd>' + g.integrity + ' / ' + P.START_INTEGRITY + '</dd>' +
-      '<dt>Best run</dt><dd>' + best.cleared + ' / ' + P.WAVES.length + ' waves</dd>';
+      extraStats +
+      (g.config.mode === 'campaign'
+        ? '<dt>Best run</dt><dd>' + best.cleared + ' / ' + g.waveLimit + ' waves</dd>'
+        : '');
     $('leak-log').hidden = leakMarks.length === 0;
     $('leak-log').innerHTML = leakMarks.map(function (mark) {
       return '<div><span class="leak-marker">BREACH</span> Wave ' + mark.wave + ': ' +
@@ -731,6 +818,18 @@ export function mountGame(
           toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200);
           beep(523, 0.14, 'triangle', 0.05, 784);
           break;
+        case 'divert':
+          toast('Threat diverted toward a Honeypot');
+          break;
+        case 'summon':
+          toast('Botnet Herder released a swarm');
+          break;
+        case 'adapt':
+          toast('APT adapted to ' + P.DEFS[e.kind].name);
+          break;
+        case 'unlocked':
+          toast(e.label + ' opened after wave ' + g.wave);
+          break;
         case 'won': showOutro(true); break;
         case 'lost': showOutro(false); break;
       }
@@ -746,6 +845,48 @@ export function mountGame(
 
   /* ---------- actions ---------- */
   const REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.' };
+
+  function readSelectedConfig() {
+    return {
+      mapId: $('map-select').value,
+      difficulty: $('difficulty-select').value,
+      mode: $('mode-select').value
+    };
+  }
+
+  function syncRunSelection() {
+    const map = getMap(config.mapId);
+    $('map-description').textContent = map.description;
+    $('run-settings-note').textContent = config.mode === 'endless'
+      ? 'Endless keeps scaling after the campaign waves. Your best score is stored only in this browser.'
+      : 'Campaign length and starting budget depend on difficulty.';
+    const scoreNode = $('endless-best');
+    if (config.mode !== 'endless') {
+      scoreNode.textContent = '';
+      return;
+    }
+    try {
+      const score = readLocalLeaderboard()[config.mapId + ':' + config.difficulty];
+      scoreNode.textContent = score
+        ? 'Local best: ' + score.score + ' points · wave ' + score.wave
+        : 'No local Endless score yet.';
+    } catch (error) {
+      scoreNode.textContent = error instanceof Error ? error.message : 'Local score is unavailable.'
+    }
+  }
+
+  function updateRunConfig() {
+    if (initialSave || ui.started) return;
+    config = readSelectedConfig();
+    g = newGame(config);
+    particles = [];
+    leakMarks = [];
+    inspSig = '';
+    foeSig = '';
+    hudSig = '';
+    syncRunSelection();
+    resize();
+  }
 
   function selectDef(k) {
     ensureAudio();
@@ -780,7 +921,7 @@ export function mountGame(
         toast('The previous save could not be cleared.');
       }
     }
-    g = newGame();
+    g = newGame(config);
     particles = [];
     leakMarks = [];
     ui.sel = null; ui.selTower = null; ui.paused = false; ui.shake = 0; ui.coreFlash = 0;
@@ -790,9 +931,9 @@ export function mountGame(
 
   function cellFromEvent(ev) {
     const r = cv.getBoundingClientRect();
-    const c = Math.floor((ev.clientX - r.left) / r.width * P.COLS);
-    const rw = Math.floor((ev.clientY - r.top) / r.height * P.ROWS);
-    if (c < 0 || rw < 0 || c >= P.COLS || rw >= P.ROWS) return null;
+    const c = Math.floor((ev.clientX - r.left) / r.width * g.map.cols);
+    const rw = Math.floor((ev.clientY - r.top) / r.height * g.map.rows);
+    if (c < 0 || rw < 0 || c >= g.map.cols || rw >= g.map.rows) return null;
     return { c: c, r: rw };
   }
 
@@ -852,8 +993,19 @@ export function mountGame(
     $('glossary-overlay').hidden = true;
   }, { signal: lifecycle.signal });
   $('btn-begin').addEventListener('click', function () {
+    if (!initialSave) {
+      config = readSelectedConfig();
+      g = newGame(config);
+      particles = [];
+      leakMarks = [];
+      inspSig = '';
+      foeSig = '';
+      hudSig = '';
+      resize();
+    }
     ui.started = true;
     $('intro').hidden = true;
+    syncRunSelection();
     ensureAudio();
     beep(330, 0.15, 'triangle', 0.05, 660);
   }, { signal: lifecycle.signal });
@@ -903,7 +1055,19 @@ export function mountGame(
 
   buildShop();
   buildGlossary();
-  if (initialSave?.completed) $('intro').hidden = true;
+  $('map-select').value = config.mapId;
+  $('difficulty-select').value = config.difficulty;
+  $('mode-select').value = config.mode;
+  if (initialSave) {
+    $('map-select').disabled = true;
+    $('difficulty-select').disabled = true;
+    $('mode-select').disabled = true;
+  }
+  $('map-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
+  $('difficulty-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
+  $('mode-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
+  syncRunSelection();
+  if (initialSave) $('intro').hidden = true;
   resize();
   window.addEventListener('resize', resize, { signal: lifecycle.signal });
   const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;

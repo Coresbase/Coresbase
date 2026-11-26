@@ -2,14 +2,13 @@ import { Link } from 'react-router-dom'
 import netwardLogo from '../assets/coresbase.png'
 import CoresbaseBackground from '../assets/Coresbase.png'
 import './Landing.css'
-
 /* ---------- small data blocks (edit these freely) ---------- */
 
 const STATS = [
-  { value: '12', label: 'Waves per shift' },
-  { value: '5', label: 'Security tools' },
-  { value: '5', label: 'Threat types' },
-  { value: '$200', label: 'Starting budget' },
+  { value: '10–15', label: 'Campaign waves by difficulty' },
+  { value: '9', label: 'Security tools' },
+  { value: '13', label: 'Threat types' },
+  { value: '$160–$260', label: 'Starting budget by difficulty' },
 ]
 
 const STEPS = [
@@ -26,7 +25,7 @@ const STEPS = [
   {
     n: '03',
     title: 'Protect the core',
-    text: 'Every threat that gets through damages the system. Survive all 12 waves to win the shift.',
+    text: 'Every threat that gets through damages the system. Survive the campaign at your chosen difficulty.',
   },
 ]
 
@@ -44,7 +43,7 @@ const THREATS = [
   { name: 'Phishing', tag: 'Fast', text: 'Fast and fragile. Fakes that trick people into handing over access.' },
   { name: 'Botnet node', tag: 'Swarm', text: 'Arrives in large swarms. Weak alone, a problem in numbers.' },
   { name: 'Malware', tag: 'Armored', text: 'Armored. Shrugs off weak shots.' },
-  { name: 'Zero-day', tag: 'Stealth', text: 'Only an IDS Sensor reveals it. Plan for what you cannot see.' },
+  { name: 'Zero-day', tag: 'Stealth', text: 'An IDS Sensor reveals it; a Threat Hunter can strike it directly.' },
   { name: 'Ransomware', tag: 'Boss', text: 'Slow, huge, devastating if it lands.' },
 ]
 
@@ -264,7 +263,7 @@ export default function Landing() {
 
       <section className="lp-section" aria-labelledby="lp-how">
         <p className="lp-kicker">How a shift works</p>
-        <h2 id="lp-how">Three moves. Twelve waves.</h2>
+        <h2 id="lp-how">Three moves. Ten to fifteen waves.</h2>
         <div className="lp-steps">
           {STEPS.map((s) => (
             <article className="lp-card lp-step" key={s.n}>
@@ -319,8 +318,8 @@ export default function Landing() {
           <p className="lp-kicker">Optional, never required</p>
           <h2 id="lp-acc">Play first. Sign up when you want to keep it.</h2>
           <p className="lp-sub">
-            Everyone starts with $200. Create a free account and your game is saved, so you never
-            have to start over.
+            Start with $160–$260 depending on your difficulty. Guest progress is saved in this
+            browser.
           </p>
           <div className="lp-actions">
             <Link className="btn primary" to="/signup">Create an account</Link>
@@ -352,7 +351,7 @@ export default function Landing() {
       </section>
 
       <footer className="landing-footer">
-        <span>12 waves. One core. Your call.</span>
+        <span>Every wave. One core. Your call.</span>
         <Link className="text-link" to="/play">Continue to the game</Link>
       </footer>
     </main>

@@ -102,6 +102,11 @@
   .card p { margin: 0 0 12px; }
   .card ul { margin: 0 0 14px; padding-left: 18px; color: var(--text); }
   .card li { margin-bottom: 4px; }
+  .run-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .run-settings label { display: grid; gap: 5px; color: var(--muted); font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .run-settings select { min-height: 40px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px var(--display); text-transform: none; letter-spacing: normal; }
+  .run-settings .hint { grid-column: 1 / -1; margin: -4px 0 0; }
+  .run-settings select:disabled { opacity: .7; }
   .keys { font: 400 11px var(--mono); color: var(--muted); margin: 14px 0 0; }
   .results { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 16px; font: 13px var(--mono); }
   .results dt { color: var(--muted); }
