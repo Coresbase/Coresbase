@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import App from '../App'
 import { clearGuestSave, readGuestSave, writeGuestSave } from '../lib/guestSave'
-import type { SaveV1 } from '../game/save'
+import type { SaveData } from '../game/save'
 
 export default function Play() {
   const [progress, setProgress] = useState(() => {
@@ -17,10 +17,10 @@ export default function Play() {
   })
   const [choice, setChoice] = useState<'continue' | 'new' | null>(null)
 
-  const savedGame: SaveV1 | null = progress.save
+  const savedGame: SaveData | null = progress.save
   const storageMessage = progress.message
 
-  const saveProgress = useCallback((save: SaveV1) => {
+  const saveProgress = useCallback((save: SaveData) => {
     writeGuestSave(save)
   }, [])
 
@@ -48,7 +48,7 @@ export default function Play() {
           <p className="eyebrow">Guest progress found</p>
           <h1>Welcome back.</h1>
           <p className="save-summary">
-            Wave {savedGame.completed ? '12 complete' : savedGame.wave} · ${savedGame.money} budget
+            Wave {savedGame.completed ? 'campaign complete' : savedGame.wave} · ${savedGame.money} budget
             · {savedGame.towers.length} {savedGame.towers.length === 1 ? 'defense' : 'defenses'}
           </p>
           <div className="save-choice-actions">

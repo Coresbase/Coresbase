@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import netwardLogo from './assets/coresbase.png'
+import { PerimeterCore } from './game/core'
 import { mountGame } from './game/renderer'
-import type { SaveV1 } from './game/save'
+import type { SaveData } from './game/save'
 import './App.css'
 
 type AppProps = {
-  initialSave?: SaveV1 | null
-  onSave?: (save: SaveV1) => void
+  initialSave?: SaveData | null
+  onSave?: (save: SaveData) => void
   onResetSave?: () => void
 }
 
@@ -20,7 +21,7 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
         <div className="brand">
           <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
           <span>
-            <small>Security operations · 12-wave shift</small>
+            <small id="hud-run">Security operations · 12-wave shift</small>
           </span>
         </div>
         <div className="stats">
@@ -84,14 +85,43 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
               <p className="lede">You are the on-call security analyst.</p>
               <p>
                 Threats come in from the Internet and follow the lane to the Core. Build defenses
-                on the grid beside it. If core integrity reaches zero, the shift is over. Hold for
-                12 waves.
+                on the grid beside it. If core integrity reaches zero, the shift is over. Choose a
+                campaign difficulty or see how long you can last in Endless mode.
               </p>
               <ul>
-                <li>Zero-day threats are invisible until an IDS Sensor covers them.</li>
+                <li>An IDS reveals stealth threats; a Threat Hunter can hit them directly.</li>
                 <li>Malware is armored. Antivirus hits it twice as hard.</li>
                 <li>Sandboxes clear swarms. Rate Limiters buy time for everything else.</li>
               </ul>
+              <div className="run-settings">
+                <label htmlFor="map-select">
+                  Map
+                  <select id="map-select" defaultValue={PerimeterCore.DEFAULT_MAP_ID}>
+                    {PerimeterCore.MAPS.map((map) => (
+                      <option key={map.id} value={map.id}>{map.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <p id="map-description" className="hint" />
+                <label htmlFor="difficulty-select">
+                  Difficulty
+                  <select id="difficulty-select" defaultValue="engineer">
+                    {Object.entries(PerimeterCore.DIFFICULTIES).map(([id, difficulty]) => (
+                      <option key={id} value={id}>{difficulty.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label htmlFor="mode-select">
+                  Mode
+                  <select id="mode-select" defaultValue="campaign">
+                    {Object.entries(PerimeterCore.MODES).map(([id, name]) => (
+                      <option key={id} value={id}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <p id="run-settings-note" className="hint" aria-live="polite" />
+                <p id="endless-best" className="hint" aria-live="polite" />
+              </div>
               <button className="btn primary" id="btn-begin" type="button">
                 Begin shift
               </button>

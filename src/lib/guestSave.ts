@@ -1,8 +1,8 @@
-import { parseSave, type SaveV1 } from '../game/save'
+import { parseSave, type SaveData } from '../game/save'
 
 const KEY = 'coresbase.save.v1'
 
-export function readGuestSave(): SaveV1 | null {
+export function readGuestSave(): SaveData | null {
   let raw: string | null
   try {
     raw = window.localStorage.getItem(KEY)
@@ -29,7 +29,7 @@ export function readGuestSave(): SaveV1 | null {
   return save
 }
 
-export function writeGuestSave(save: SaveV1): void {
+export function writeGuestSave(save: SaveData): void {
   const validatedSave = parseSave(save)
   if (!validatedSave) throw new Error('Refusing to store invalid game progress.')
 

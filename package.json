@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && npm run balance && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "balance": "vitest run src/game/balanceBot.test.ts",
     "test": "vitest run"
   },
   "dependencies": {

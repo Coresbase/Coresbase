@@ -39,6 +39,49 @@ describe('guest save format', () => {
     })).toBeNull()
   })
 
+  it('migrates version 1 saves to the default campaign configuration', () => {
+    const migrated = parseSave({
+      version: 1,
+      wave: 4,
+      money: 75,
+      integrity: 16,
+      towers: [{ type: 'firewall', c: 5, r: 0, level: 1 }],
+      updatedAt: 123,
+    })
+
+    expect(migrated).toMatchObject({
+      version: 2,
+      mapId: 'perimeter',
+      difficulty: 'engineer',
+      mode: 'campaign',
+      wave: 4,
+      money: 75,
+      integrity: 16,
+    })
+  })
+
+  it('validates map-specific lane cells and accepts the unlocked build region', () => {
+    const confluence = exportSave(createGame(1, { mapId: 'confluence' }))
+    expect(parseSave({
+      ...confluence,
+      towers: [{ type: 'firewall', c: 5, r: 1, level: 1 }],
+    })).toBeNull()
+
+    const unlock = exportSave(createGame(1, { mapId: 'unlock' }))
+    const tower = [{ type: 'firewall' as const, c: 6, r: 6, level: 1, branch: null, targetMode: 'first' as const }]
+    expect(parseSave({ ...unlock, towers: tower })).toBeNull()
+    expect(parseSave({ ...unlock, wave: 7, towers: tower })).not.toBeNull()
+  })
+
+  it('restores a saved map, difficulty, and Endless mode', () => {
+    const game = createGame(1, { mapId: 'spiral', difficulty: 'architect', mode: 'endless' })
+    game.wave = 4
+    const restored = loadSave(exportSave(game))
+
+    expect(restored.config).toEqual(game.config)
+    expect(restored.wave).toBe(4)
+  })
+
   it('restores a completed campaign as completed', () => {
     const game = createGame(11)
     game.wave = PerimeterCore.WAVES.length

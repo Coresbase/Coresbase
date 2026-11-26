@@ -1,0 +1,21 @@
+{
+  "id": "unlock",
+  "name": "Unlocking Perimeter",
+  "description": "A secure building zone opens after wave 6.",
+  "cols": 16,
+  "rows": 10,
+  "coreCell": [15, 7],
+  "routes": [
+    {
+      "id": "main",
+      "waypoints": [[-0.5, 1.5], [13.5, 1.5], [13.5, 4.5], [2.5, 4.5], [2.5, 7.5], [15.5, 7.5]]
+    }
+  ],
+  "blockedRegions": [
+    {
+      "label": "Sealed sector",
+      "opensAfterWave": 6,
+      "cells": [[6, 6], [7, 6], [8, 6], [6, 8], [7, 8], [8, 8]]
+    }
+  ]
+}

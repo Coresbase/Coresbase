@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 'use strict';
+import { buildRoute, DEFAULT_MAP_ID, getMap, MAPS, positionAt } from './maps'
 /*
  * Perimeter: game logic only. No DOM, no canvas, no timers.
  * The renderer reads state from a Game instance; tests drive it headless.
@@ -10,16 +11,20 @@ export const PerimeterCore = (function () {
   const COLS = 16;
   const ROWS = 10;
 
-  // The lane every threat follows, in cell-centre coordinates.
-  const WAYPOINTS = [
-    [-0.5, 1.5], [13.5, 1.5], [13.5, 4.5], [2.5, 4.5], [2.5, 7.5], [15.5, 7.5]
-  ];
-  const CORE_CELL = [15, 7];
+  const DEFAULT_MAP = getMap(DEFAULT_MAP_ID);
+  const WAYPOINTS = DEFAULT_MAP.routes[0].waypoints;
+  const CORE_CELL = DEFAULT_MAP.coreCell;
   const START_MONEY = 200;
   const START_INTEGRITY = 20;
   const SELL_RATIO = 0.6;
   const MAX_LEVEL = 3;
   const PROJECTILE_SPEED = 13;
+  const DIFFICULTIES = {
+    analyst: { name: 'Analyst', health: 0.82, budget: 260, waves: 10, rewards: 1.1 },
+    engineer: { name: 'Engineer', health: 1, budget: START_MONEY, waves: 12, rewards: 1 },
+    architect: { name: 'Architect', health: 1.28, budget: 160, waves: 15, rewards: 0.9 }
+  };
+  const MODES = { campaign: 'Campaign', endless: 'Endless' };
 
   const DEFS = {  
     firewall: {
@@ -56,7 +61,7 @@ export const PerimeterCore = (function () {
     honeypot: {
       key: 'honeypot', name: 'Honeypot', hotkey: '6', cost: 95,
       range: 2.8, lure: 0.18,
-      blurb: 'Creates a tempting target zone that slows nearby threats.',
+      blurb: 'Pulls a nearby threat off its route toward the decoy, then it retraces back.',
       fact: 'Honeypots attract attackers to decoy systems while defenders observe their behaviour.'
     },
     patchserver: {
@@ -73,7 +78,7 @@ export const PerimeterCore = (function () {
     },
     hunter: {
       key: 'hunter', name: 'Threat Hunter', hotkey: '9', cost: 130,
-      range: 5.2, damage: 22, rate: 1.05, stealthHit: true,
+      range: 5.2, damage: 14, rate: 1.2, stealthHit: true,
       blurb: 'A long-range analyst who detects and hits stealth threats without an IDS.',
       fact: 'Threat hunting proactively searches for signs of intrusion instead of waiting for an alert.'
     }
@@ -94,7 +99,7 @@ export const PerimeterCore = (function () {
 
   const ENEMIES = {
     phish:      { key: 'phish',      name: 'Phishing',    hp: 30,   speed: 2.1,  reward: 5,   leak: 1, armor: 0, tags: [],          note: 'Fast and fragile.', fact: 'Phishing tricks people into revealing data or approving actions through deceptive messages.' },
-    botnet:     { key: 'botnet',     name: 'Botnet node', hp: 12,   speed: 1.7,  reward: 2,   leak: 1, armor: 0, tags: [],          note: 'Arrives in large swarms.', fact: 'A botnet is a network of compromised devices controlled to act in coordination.' },
+    botnet:     { key: 'botnet',     name: 'Botnet node', hp: 12,   speed: 1.7,  reward: 4,   leak: 1, armor: 0, tags: [],          note: 'Arrives in large swarms.', fact: 'A botnet is a network of compromised devices controlled to act in coordination.' },
     malware:    { key: 'malware',    name: 'Malware',     hp: 130,  speed: 1.05, reward: 12,  leak: 2, armor: 3, tags: ['malware'], note: 'Armored. Shrugs off weak shots.', fact: 'Malware is software designed to harm, observe or control a computer system.' },
     zeroday:    { key: 'zeroday',    name: 'Zero-day',    hp: 75,   speed: 1.5,  reward: 16,  leak: 2, armor: 0, tags: [],          note: 'Stealth. Only an IDS Sensor reveals it.', fact: 'A zero-day exploits a vulnerability before the vendor or defenders have a fix.', stealth: true },
     ransomware: { key: 'ransomware', name: 'Ransomware',  hp: 1000, speed: 0.65, reward: 100, leak: 8, armor: 5, tags: ['malware'], note: 'Boss. Slow, huge, devastating if it lands.', fact: 'Ransomware encrypts or locks data and demands payment for restoration.', boss: true },
@@ -103,7 +108,9 @@ export const PerimeterCore = (function () {
     ddos: { key: 'ddos', name: 'DDoS swarm', hp: 8, speed: 1.25, reward: 1, leak: 1, armor: 0, tags: [], note: 'Huge swarms with almost no health.', fact: 'Distributed denial-of-service attacks overwhelm a service with traffic from many sources.' },
     insider: { key: 'insider', name: 'Insider', hp: 90, speed: 1.2, reward: 14, leak: 3, armor: 1, tags: [], note: 'Spawns mid-lane, past outer defenses.', fact: 'Insider threats misuse legitimate access that has already been granted by an organization.' },
     rootkit: { key: 'rootkit', name: 'Rootkit', hp: 180, speed: 0.85, reward: 22, leak: 3, armor: 2, tags: ['malware'], note: 'Heals nearby threats as it advances.', fact: 'Rootkits hide malicious code at a deep system level and can make it hard to detect.' },
-    phishingkit: { key: 'phishingkit', name: 'Phishing kit', hp: 55, speed: 1.35, reward: 10, leak: 2, armor: 0, tags: [], note: 'Temporarily disables one nearby defense.', fact: 'Phishing kits package ready-made fake pages and messages for credential theft campaigns.' }
+    phishingkit: { key: 'phishingkit', name: 'Phishing kit', hp: 55, speed: 1.35, reward: 10, leak: 2, armor: 0, tags: [], note: 'Temporarily disables one nearby defense.', fact: 'Phishing kits package ready-made fake pages and messages for credential theft campaigns.' },
+    herder: { key: 'herder', name: 'Botnet Herder', hp: 520, speed: 0.72, reward: 70, leak: 6, armor: 3, tags: ['malware'], note: 'Boss. Releases botnet nodes in repeated swarms.', fact: 'Botnet operators coordinate compromised devices through command-and-control infrastructure.', boss: true },
+    apt: { key: 'apt', name: 'APT', hp: 700, speed: 0.78, reward: 90, leak: 7, armor: 2, tags: ['malware'], note: 'Boss. Stealthy and adapts to the defense that damages it most.', fact: 'Advanced persistent threats use stealth and adapt their tactics to stay inside a target network.', boss: true, stealth: true }
   };
 
   // [type, count, seconds between spawns, seconds before the group starts]
@@ -116,11 +123,31 @@ export const PerimeterCore = (function () {
     [['malware', 6, 1.5, 0], ['zeroday', 4, 1.4, 6], ['rootkit', 3, 2.5, 10]],
     [['botnet', 30, 0.2, 0], ['phish', 10, 0.6, 6]],
     [['ransomware', 1, 1, 0], ['malware', 6, 1.6, 3], ['phishingkit', 4, 2.0, 8]],
-    [['zeroday', 10, 0.9, 0], ['phish', 12, 0.6, 5]],
+    [['zeroday', 10, 0.9, 0], ['phish', 12, 0.6, 5], ['herder', 1, 1, 12]],
     [['malware', 10, 1.2, 0], ['botnet', 25, 0.22, 6], ['zeroday', 6, 1, 9], ['rootkit', 4, 2.1, 13]],
     [['phish', 25, 0.35, 0], ['malware', 8, 1.2, 4], ['zeroday', 8, 0.9, 8]],
-    [['ransomware', 2, 6, 0], ['malware', 8, 1.1, 2], ['zeroday', 8, 0.9, 6], ['botnet', 30, 0.2, 10]]
+    [['ransomware', 2, 6, 0], ['malware', 8, 1.1, 2], ['zeroday', 8, 0.9, 6], ['botnet', 30, 0.2, 10], ['apt', 1, 1, 14]]
   ];
+
+  function groupsForWave(wave, mode) {
+    const sourceIndex = mode === 'endless'
+      ? (wave - 1) % WAVES.length
+      : Math.min(wave, WAVES.length) - 1;
+    const cycle = mode === 'endless' ? Math.floor((wave - 1) / WAVES.length) : Math.max(0, wave - WAVES.length);
+    const countScale = 1 + cycle * 0.18;
+    return WAVES[sourceIndex].map(function (group) {
+      return [
+        group[0],
+        Math.max(1, Math.ceil(group[1] * countScale)),
+        group[2],
+        group[3]
+      ];
+    });
+  }
+
+  function waveCount(config) {
+    return config.mode === 'endless' ? Infinity : DIFFICULTIES[config.difficulty].waves;
+  }
 
   function mulberry32(a) {
     return function () {
@@ -131,48 +158,14 @@ export const PerimeterCore = (function () {
     };
   }
 
-  // Precompute lane geometry once.
-  const PATH = (function () {
-    const cum = [0];
-    let total = 0;
-    const cells = {};
-    let i, a, b, len, steps, s, x, y, c, r;
-    for (i = 1; i < WAYPOINTS.length; i++) {
-      a = WAYPOINTS[i - 1];
-      b = WAYPOINTS[i];
-      len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      total += len;
-      cum.push(total);
-      steps = Math.ceil(len / 0.25);
-      for (s = 0; s <= steps; s++) {
-        x = a[0] + (b[0] - a[0]) * (s / steps);
-        y = a[1] + (b[1] - a[1]) * (s / steps);
-        c = Math.floor(x);
-        r = Math.floor(y);
-        if (c >= 0 && c < COLS && r >= 0 && r < ROWS) cells[c + ',' + r] = true;
-      }
-    }
-    return { cum: cum, total: total, cells: cells };
-  })();
+  const PATH = buildRoute(WAYPOINTS);
 
   function hpScale(n) { return 1 + 0.28 * (n - 1); }
   function earlyWaveBonus(n) { return 10 + n * 5; }
 
-  function posAt(d) {
-    if (d <= 0) return { x: WAYPOINTS[0][0], y: WAYPOINTS[0][1] };
-    if (d >= PATH.total) {
-      const last = WAYPOINTS[WAYPOINTS.length - 1];
-      return { x: last[0], y: last[1] };
-    }
-    let i = 1;
-    while (i < PATH.cum.length - 1 && PATH.cum[i] < d) i++;
-    const a = WAYPOINTS[i - 1];
-    const b = WAYPOINTS[i];
-    const t = (d - PATH.cum[i - 1]) / (PATH.cum[i] - PATH.cum[i - 1]);
-    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t };
-  }
+  function posAt(d) { return positionAt(WAYPOINTS, PATH, d); }
 
-  function isPathCell(c, r) { return !!PATH.cells[c + ',' + r]; }
+  function isPathCell(c, r) { return PATH.cells.has(c + ',' + r); }
 
   function towerStats(type, level, branch) {
     const d = DEFS[type];
@@ -203,10 +196,9 @@ export const PerimeterCore = (function () {
     return Math.round(DEFS[type].cost * (level === 1 ? 0.8 : 1.2));
   }
 
-  function waveSummary(n) {
-    // n is 1-based. Returns [{type, count}] for the preview panel.
-    const w = WAVES[n - 1];
-    if (!w) return [];
+  function waveSummary(n, mode) {
+    if (!Number.isInteger(n) || n < 1) return [];
+    const w = groupsForWave(n, mode || 'campaign');
     const tally = {};
     const order = [];
     w.forEach(function (g) {
@@ -216,15 +208,30 @@ export const PerimeterCore = (function () {
     return order.map(function (t) { return { type: t, count: tally[t] }; });
   }
 
-  function Game(seed) {
+  function Game(seed, config) {
     this.seed = seed || 1;
+    this.config = {
+      mapId: config && config.mapId || DEFAULT_MAP_ID,
+      difficulty: config && config.difficulty || 'engineer',
+      mode: config && config.mode || 'campaign'
+    };
+    if (!DIFFICULTIES[this.config.difficulty]) throw new Error('Unknown difficulty: ' + this.config.difficulty);
+    if (!MODES[this.config.mode]) throw new Error('Unknown game mode: ' + this.config.mode);
+    getMap(this.config.mapId);
     this.recordEvents = false;
     this.reset();
   }
 
   Game.prototype.reset = function () {
+    this.map = getMap(this.config.mapId);
+    this.routePaths = {};
+    for (let i = 0; i < this.map.routes.length; i++) {
+      const route = this.map.routes[i];
+      this.routePaths[route.id] = { definition: route, path: buildRoute(route.waypoints) };
+    }
+    this.waveLimit = waveCount(this.config);
     this.rng = mulberry32(this.seed);
-    this.money = START_MONEY;
+    this.money = DIFFICULTIES[this.config.difficulty].budget;
     this.integrity = START_INTEGRITY;
     this.wave = 0;
     this.state = 'build'; // build | wave | won | lost
@@ -239,6 +246,33 @@ export const PerimeterCore = (function () {
     this.stats = { kills: 0, leaks: 0, built: 0 };
     this.leaks = [];
     this.pendingClears = [];
+  };
+
+  Game.prototype.routeFor = function (routeId) {
+    const route = this.routePaths[routeId] || this.routePaths[this.map.routes[0].id];
+    if (!route) throw new Error('Map "' + this.map.id + '" has no usable route.');
+    return route;
+  };
+
+  Game.prototype.pathPosition = function (routeId, distance) {
+    const route = this.routeFor(routeId);
+    return positionAt(route.definition.waypoints, route.path, distance);
+  };
+
+  Game.prototype.pathCell = function (c, r) {
+    return this.map.routes.some((route) => this.routePaths[route.id].path.cells.has(c + ',' + r));
+  };
+
+  Game.prototype.regionAt = function (c, r) {
+    for (let i = 0; i < this.map.blockedRegions.length; i++) {
+      const region = this.map.blockedRegions[i];
+      const stillLocked = this.wave < region.opensAfterWave ||
+        (this.state === 'wave' && this.wave === region.opensAfterWave);
+      if (stillLocked && region.cells.some((cell) => cell[0] === c && cell[1] === r)) {
+        return region;
+      }
+    }
+    return null;
   };
 
   Game.prototype.emit = function (ev) {
@@ -262,8 +296,9 @@ export const PerimeterCore = (function () {
   Game.prototype.checkPlace = function (type, c, r) {
     if (!DEFS[type]) return { ok: false, reason: 'unknown' };
     if (this.state === 'won' || this.state === 'lost') return { ok: false, reason: 'over' };
-    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return { ok: false, reason: 'bounds' };
-    if (isPathCell(c, r)) return { ok: false, reason: 'lane' };
+    if (c < 0 || r < 0 || c >= this.map.cols || r >= this.map.rows) return { ok: false, reason: 'bounds' };
+    if (this.pathCell(c, r)) return { ok: false, reason: 'lane' };
+    if (this.regionAt(c, r)) return { ok: false, reason: 'blocked' };
     if (this.towerAt(c, r)) return { ok: false, reason: 'occupied' };
     if (this.money < DEFS[type].cost) return { ok: false, reason: 'money' };
     return { ok: true };
@@ -323,9 +358,11 @@ export const PerimeterCore = (function () {
 
   Game.prototype.queueWave = function (wave, startAt) {
     const q = this.queue;
-    WAVES[wave - 1].forEach(function (g) {
+    groupsForWave(wave, this.config.mode).forEach((g, index) => {
+      const routes = this.map.routes;
+      const routeId = routes[(wave + index - 1) % routes.length].id;
       for (let i = 0; i < g[1]; i++) {
-        q.push({ t: startAt + g[3] + i * g[2], type: g[0], wave: wave });
+        q.push({ t: startAt + g[3] + i * g[2], type: g[0], wave: wave, routeId: routeId });
       }
     });
     q.sort(function (a, b) { return a.t - b.t; });
@@ -333,7 +370,7 @@ export const PerimeterCore = (function () {
 
   Game.prototype.startWave = function () {
     if (this.state !== 'build') return false;
-    if (this.wave >= WAVES.length) return false;
+    if (this.wave >= this.waveLimit) return false;
     this.wave++;
     this.state = 'wave';
     this.waveTime = 0;
@@ -346,7 +383,7 @@ export const PerimeterCore = (function () {
 
   Game.prototype.callNextWaveEarly = function () {
     if (this.state !== 'wave') return { ok: false, reason: 'not-wave' };
-    if (this.wave >= WAVES.length) return { ok: false, reason: 'final-wave' };
+    if (this.wave >= this.waveLimit) return { ok: false, reason: 'final-wave' };
     const wave = this.wave + 1;
     const bonus = earlyWaveBonus(wave);
     this.queueWave(wave, this.waveTime + 1);
@@ -357,26 +394,35 @@ export const PerimeterCore = (function () {
     return { ok: true, wave: wave, bonus: bonus };
   };
 
-  Game.prototype.spawn = function (type, wave) {
+  Game.prototype.spawn = function (type, wave, routeId) {
     const d = ENEMIES[type];
-    const scale = hpScale(wave);
-    const p = posAt(0);
+    const route = this.routeFor(routeId || this.map.routes[0].id);
+    const scale = hpScale(wave) * DIFFICULTIES[this.config.difficulty].health;
+    const p = this.pathPosition(route.definition.id, 0);
+    const difficultyRewards = DIFFICULTIES[this.config.difficulty].rewards;
     const enemy = {
       id: this.nextId++, type: type,
       wave: wave,
       hp: d.hp * scale, maxHp: d.hp * scale,
       speed: d.speed, armor: d.armor, tags: d.tags,
-      reward: d.reward, leak: d.leak, stealth: !!d.stealth,
-      dist: 0, x: p.x, y: p.y,
-      slow: 1, vuln: 1, revealed: !d.stealth, dead: false, hitFlash: 0
+      reward: Math.max(1, Math.round(d.reward * difficultyRewards)), leak: d.leak, stealth: !!d.stealth,
+      routeId: route.definition.id, dist: 0, x: p[0], y: p[1],
+      slow: 1, vuln: 1, revealed: !d.stealth, dead: false, hitFlash: 0,
+      healthScale: scale
     };
+    enemy.luredBy = [];
+    enemy.detour = null;
+    enemy.summonTimer = 0;
+    enemy.adaptDamage = {};
+    enemy.adaptedType = null;
     if (type === 'insider') {
-      enemy.dist = PATH.total * 0.45;
-      const mid = posAt(enemy.dist);
-      enemy.x = mid.x;
-      enemy.y = mid.y;
+      enemy.dist = route.path.total * 0.45;
+      const mid = this.pathPosition(route.definition.id, enemy.dist);
+      enemy.x = mid[0];
+      enemy.y = mid[1];
     }
     this.enemies.push(enemy);
+    return enemy;
   };
 
   Game.prototype.spawnSplit = function (parent) {
@@ -384,20 +430,37 @@ export const PerimeterCore = (function () {
     for (let i = 0; i < 2; i++) {
       this.enemies.push({
         id: this.nextId++, type: 'wormling', wave: parent.wave,
-        hp: d.hp * hpScale(parent.wave), maxHp: d.hp * hpScale(parent.wave),
+        hp: d.hp * parent.healthScale, maxHp: d.hp * parent.healthScale,
         speed: d.speed, armor: d.armor, tags: d.tags,
-        reward: d.reward, leak: d.leak, stealth: false,
+        reward: Math.max(1, Math.round(d.reward * DIFFICULTIES[this.config.difficulty].rewards)),
+        leak: d.leak, stealth: false, routeId: parent.routeId,
         dist: parent.dist + (i === 0 ? -0.25 : 0.25), x: parent.x, y: parent.y,
-        slow: 1, vuln: 1, revealed: true, dead: false, hitFlash: 0
+        slow: 1, vuln: 1, revealed: true, dead: false, hitFlash: 0,
+        luredBy: [], detour: null, summonTimer: 0, adaptDamage: {}, adaptedType: null,
+        healthScale: parent.healthScale
       });
     }
   };
 
-  Game.prototype.damage = function (e, base, bonus) {
+  Game.prototype.damage = function (e, base, bonus, sourceType) {
     if (e.dead) return;
     let mult = 1;
     if (bonus && e.tags.indexOf(bonus.tag) !== -1) mult = bonus.mult;
-    const amount = Math.max(1, base * mult * e.vuln - e.armor);
+    let amount = Math.max(1, base * mult * e.vuln - e.armor);
+    if (e.type === 'apt' && sourceType) {
+      if (e.adaptedType === sourceType) amount *= 0.55;
+      e.adaptDamage[sourceType] = (e.adaptDamage[sourceType] || 0) + amount;
+      const previousType = e.adaptedType;
+      const mostDamagingType = Object.keys(e.adaptDamage).sort(function (a, b) {
+        return e.adaptDamage[b] - e.adaptDamage[a];
+      })[0];
+      e.adaptedType = mostDamagingType && e.adaptDamage[mostDamagingType] >= 60
+        ? mostDamagingType
+        : null;
+      if (previousType !== e.adaptedType && e.adaptedType) {
+        this.emit({ type: 'adapt', kind: e.adaptedType, x: e.x, y: e.y });
+      }
+    }
     e.hp -= amount;
     e.hitFlash = 0.08;
     if (e.hp <= 0) {
@@ -413,9 +476,10 @@ export const PerimeterCore = (function () {
     e.dead = true;
     this.integrity -= e.leak;
     this.stats.leaks++;
-    const position = posAt(PATH.total);
-    e.x = position.x;
-    e.y = position.y;
+    const route = this.routeFor(e.routeId);
+    const position = this.pathPosition(e.routeId, route.path.total);
+    e.x = position[0];
+    e.y = position[1];
     this.leaks.push({ kind: e.type, x: e.x, y: e.y, wave: e.wave });
     this.emit({ type: 'leak', amount: e.leak, kind: e.type, x: e.x, y: e.y, wave: e.wave });
     if (this.integrity <= 0) {
@@ -464,7 +528,7 @@ export const PerimeterCore = (function () {
       this.waveTime += dt;
       while (this.queue.length && this.queue[0].t <= this.waveTime) {
         const next = this.queue.shift();
-        this.spawn(next.type, next.wave);
+        this.spawn(next.type, next.wave, next.routeId);
       }
     }
 
@@ -479,7 +543,7 @@ export const PerimeterCore = (function () {
       t = this.towers[i];
       if (t.disabled > 0) t.disabled = Math.max(0, t.disabled - dt);
       s = towerStats(t.type, t.level, t.branch);
-      if (!s.slow && !s.reveal && !s.vuln && !s.lure && !s.shield) continue;
+      if (!s.slow && !s.reveal && !s.vuln && !s.shield) continue;
       const r2 = s.range * s.range;
       for (j = 0; j < this.enemies.length; j++) {
         e = this.enemies[j];
@@ -487,7 +551,6 @@ export const PerimeterCore = (function () {
         dy = e.y - t.y;
         if (dx * dx + dy * dy > r2) continue;
         if (s.slow) e.slow = Math.min(e.slow, 1 - s.slow);
-        if (s.lure) e.slow = Math.min(e.slow, 1 - s.lure);
         if (s.reveal) e.revealed = true;
         if (s.vuln) e.vuln = Math.max(e.vuln, 1 + s.vuln);
       }
@@ -499,6 +562,33 @@ export const PerimeterCore = (function () {
           const sy = nearby.y - t.y;
           if (sx * sx + sy * sy <= s.range * s.range) nearby.disabled = 0;
         }
+      }
+    }
+
+    // A decoy diverts each threat once, then it retraces to the exact lane point.
+    for (i = 0; i < this.enemies.length; i++) {
+      e = this.enemies[i];
+      if (e.dead || e.detour) continue;
+      for (j = 0; j < this.towers.length; j++) {
+        t = this.towers[j];
+        if (t.type !== 'honeypot' || e.luredBy.indexOf(t.id) !== -1) continue;
+        s = towerStats(t.type, t.level, t.branch);
+        dx = e.x - t.x;
+        dy = e.y - t.y;
+        if (dx * dx + dy * dy > s.range * s.range) continue;
+        e.luredBy.push(t.id);
+        e.detour = {
+          phase: 'to-decoy',
+          x: t.x,
+          y: t.y,
+          returnX: e.x,
+          returnY: e.y,
+          returnDist: e.dist,
+          towerId: t.id,
+          slow: Math.max(0.55, 1 - s.lure)
+        };
+        this.emit({ type: 'divert', x: e.x, y: e.y, towerX: t.x, towerY: t.y });
+        break;
       }
     }
 
@@ -521,16 +611,40 @@ export const PerimeterCore = (function () {
     for (i = 0; i < this.enemies.length; i++) {
       e = this.enemies[i];
       if (e.dead) continue;
-      e.dist += e.speed * e.slow * dt;
+      const step = e.speed * Math.min(e.slow, e.detour ? e.detour.slow : 1) * dt;
       if (e.hitFlash > 0) e.hitFlash -= dt;
-      if (e.dist >= PATH.total) {
+      if (e.detour) {
+        const diversion = e.detour;
+        const targetX = diversion.phase === 'to-decoy' ? diversion.x : diversion.returnX;
+        const targetY = diversion.phase === 'to-decoy' ? diversion.y : diversion.returnY;
+        dx = targetX - e.x;
+        dy = targetY - e.y;
+        const remaining = Math.hypot(dx, dy);
+        if (remaining <= step) {
+          e.x = targetX;
+          e.y = targetY;
+          if (diversion.phase === 'to-decoy') {
+            diversion.phase = 'return';
+          } else {
+            e.dist = diversion.returnDist;
+            e.detour = null;
+          }
+        } else {
+          e.x += dx / remaining * step;
+          e.y += dy / remaining * step;
+        }
+        continue;
+      }
+      e.dist += step;
+      const route = this.routeFor(e.routeId);
+      if (e.dist >= route.path.total) {
         this.leak(e);
         if (this.state === 'lost') return;
         continue;
       }
-      const p = posAt(e.dist);
-      e.x = p.x;
-      e.y = p.y;
+      const p = this.pathPosition(e.routeId, e.dist);
+      e.x = p[0];
+      e.y = p[1];
       if (e.type === 'phishingkit' && !e.kitUsed) {
         let nearest = null;
         let nearestDist = Infinity;
@@ -556,6 +670,23 @@ export const PerimeterCore = (function () {
           this.emit({ type: 'disable', x: nearest.x, y: nearest.y });
         }
       }
+    }
+
+    // The Herder releases a local swarm while it remains alive.
+    for (i = 0; i < this.enemies.length; i++) {
+      e = this.enemies[i];
+      if (e.dead || e.type !== 'herder') continue;
+      e.summonTimer += dt;
+      if (e.summonTimer < 3.2) continue;
+      e.summonTimer -= 3.2;
+      for (j = 0; j < 3; j++) {
+        const minion = this.spawn('botnet', e.wave, e.routeId);
+        minion.dist = Math.max(0, e.dist - 0.18 + j * 0.18);
+        const position = this.pathPosition(minion.routeId, minion.dist);
+        minion.x = position[0];
+        minion.y = position[1];
+      }
+      this.emit({ type: 'summon', x: e.x, y: e.y });
     }
 
     // Towers fire
@@ -595,11 +726,13 @@ export const PerimeterCore = (function () {
           for (j = 0; j < this.enemies.length; j++) {
             e = this.enemies[j];
             if (e.dead) continue;
-            if (Math.hypot(e.x - pr.tx, e.y - pr.ty) <= pr.splash) this.damage(e, pr.damage, pr.bonus);
+            if (Math.hypot(e.x - pr.tx, e.y - pr.ty) <= pr.splash) {
+              this.damage(e, pr.damage, pr.bonus, pr.kind);
+            }
           }
         } else if (!pr.target.dead) {
           this.emit({ type: 'hit', x: pr.tx, y: pr.ty, kind: pr.kind });
-          this.damage(pr.target, pr.damage, pr.bonus);
+          this.damage(pr.target, pr.damage, pr.bonus, pr.kind);
         }
       } else {
         pr.x += (dx / dist) * step;
@@ -618,6 +751,12 @@ export const PerimeterCore = (function () {
         const bonus = 15 + wave * 4;
         this.money += bonus;
         this.emit({ type: 'clear', wave: wave, bonus: bonus });
+        for (let regionIndex = 0; regionIndex < this.map.blockedRegions.length; regionIndex++) {
+          const region = this.map.blockedRegions[regionIndex];
+          if (region.opensAfterWave === wave) {
+            this.emit({ type: 'unlocked', label: region.label });
+          }
+        }
       }
       let repair = 0;
       for (let i = 0; i < this.towers.length; i++) {
@@ -630,7 +769,7 @@ export const PerimeterCore = (function () {
         this.emit({ type: 'repair', amount: repair });
       }
       this.pendingClears = [];
-      if (this.wave >= WAVES.length) {
+      if (this.wave >= this.waveLimit) {
         this.state = 'won';
         this.emit({ type: 'won' });
       } else {
@@ -642,7 +781,9 @@ export const PerimeterCore = (function () {
   return {
     COLS: COLS, ROWS: ROWS, WAYPOINTS: WAYPOINTS, CORE_CELL: CORE_CELL,
     PATH: PATH, DEFS: DEFS, DEF_ORDER: DEF_ORDER, ENEMIES: ENEMIES, WAVES: WAVES,
-    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, BRANCHES: BRANCHES, earlyWaveBonus: earlyWaveBonus,
+    MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, BRANCHES: BRANCHES,
+    MAPS: MAPS, DIFFICULTIES: DIFFICULTIES, MODES: MODES, DEFAULT_MAP_ID: DEFAULT_MAP_ID,
+    earlyWaveBonus: earlyWaveBonus, waveCount: waveCount, groupsForWave: groupsForWave,
     Game: Game, posAt: posAt, isPathCell: isPathCell,
     towerStats: towerStats, upgradeCost: upgradeCost, waveSummary: waveSummary, hpScale: hpScale
   };
@@ -658,14 +799,52 @@ export type CoreTower = {
   targetMode: 'first' | 'last' | 'strongest' | 'weakest'
 }
 
+export type CoreEnemy = {
+  id: number
+  type: string
+  wave: number
+  routeId: string
+  dist: number
+  x: number
+  y: number
+  hp: number
+  maxHp: number
+  dead: boolean
+  luredBy: number[]
+  detour: {
+    phase: 'to-decoy' | 'return'
+    x: number
+    y: number
+    returnX: number
+    returnY: number
+    returnDist: number
+    towerId: number
+    slow: number
+  } | null
+  healthScale: number
+  adaptedType: string | null
+  adaptDamage: Record<string, number>
+  summonTimer: number
+}
+
 export type CoreGame = {
   recordEvents: boolean
+  config: RunConfig
+  map: ReturnType<typeof getMap>
+  waveLimit: number
   money: number
   integrity: number
   wave: number
   state: 'build' | 'wave' | 'won' | 'lost'
   towers: CoreTower[]
+  enemies: CoreEnemy[]
   events: { type: string; [key: string]: unknown }[]
+  stats: { kills: number; leaks: number; built: number }
+  checkPlace(type: string, c: number, r: number): { ok: boolean; reason?: string }
+  startWave(): boolean
+  spawn(type: string, wave: number, routeId?: string): CoreEnemy
+  update(dt: number): void
+  damage(enemy: CoreEnemy, base: number, bonus?: unknown, sourceType?: string): void
   place(type: string, c: number, r: number):
     | { ok: true; tower: CoreTower }
     | { ok: false; reason: string }
@@ -675,7 +854,13 @@ export type CoreGame = {
   emit(event: { type: string; [key: string]: unknown }): void
 }
 
-export function createGame(seed = 1): CoreGame {
-  return new PerimeterCore.Game(seed) as CoreGame
+export interface RunConfig {
+  mapId: string
+  difficulty: 'analyst' | 'engineer' | 'architect'
+  mode: 'campaign' | 'endless'
+}
+
+export function createGame(seed = 1, config?: Partial<RunConfig>): CoreGame {
+  return new PerimeterCore.Game(seed, config) as CoreGame
 }
 
