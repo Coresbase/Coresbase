@@ -93,6 +93,20 @@
   .overlay { position: absolute; z-index: 20; inset: 0; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(10, 16, 32, .76); backdrop-filter: var(--material); -webkit-backdrop-filter: var(--material); overflow: auto; }
   .overlay[hidden] { display: none; }
   .card { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+  .patch-card { max-width: 920px; max-height: calc(100vh - 28px); overflow: auto; }
+  .patch-card .eyebrow { margin-bottom: 8px; }
+  .patch-card h1 { font-size: clamp(22px, 4vw, 30px); letter-spacing: .04em; }
+  .patch-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .patch-choice { display: grid; align-content: start; gap: 8px; min-height: 190px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; }
+  .patch-choice:hover { border-color: var(--defense); background: rgba(36, 61, 76, .9); }
+  .patch-choice strong { font-size: 16px; }
+  .patch-choice p { margin: 0; color: var(--muted); font-size: 13px; }
+  .patch-rarity { color: var(--money); font: 600 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+  .patch-decision { padding-top: 8px; border-top: 1px solid var(--line); }
+  .active-patches { display: grid; gap: 6px; }
+  .active-patch { display: grid; gap: 2px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); }
+  .active-patch b { font-size: 12px; }
+  .active-patch span { color: var(--muted); font-size: 11px; }
   .card h1 { font: 700 28px var(--display); letter-spacing: .1em; text-transform: uppercase; margin: 0 0 4px; }
   .intro-logo { display: block; width: 112px; height: 112px; margin: 0 auto 8px; object-fit: contain; }
   #intro .card h1 { text-align: center; }
@@ -347,3 +361,4 @@
     .landing-footer { align-items: flex-start; flex-direction: column; }
     .save-choice { padding: 16px; }
   }
+  @media (max-width: 700px) { .patch-choices { grid-template-columns: 1fr; } .patch-choice { min-height: 0; } }

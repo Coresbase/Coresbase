@@ -1,10 +1,9 @@
 # Coresbase
 
-A `12-wave` network-defense game where security concepts drive the gameplay.
+Coresbase is a wave-based tower defense game designed to help both technical and non-technical audiences understand how cybersecurity protects our everyday apps and digital tools.
 
-## What It's About
-* **Accessible learning:** Helps non-technical players grasp how networks are protected without heavy jargon.
-* **Security depth:** Gives security analysts a practical, interactive space to think through defenses, threats, and mitigation strategies.
+Starting with a 15-wave campaign, the game sends internet threats down a lane straight toward your core. Stepping into the shoes of a security analyst or engineer, your job is to deploy in-game security tools to block these threats and defend the core at all costs.
+Play the game: coresbase.vercel.app
 
-## Status
-In active development — early builds and updates coming soon.
+Coresbase is currently in active development. We are open to feedback, suggestions, and collaboration!.
+

@@ -1,3 +1,5 @@
+//I'll use this later after completing the account process
+
 function Footer() {
   return (
     <footer className="bg-gray-800 text-white py-6">

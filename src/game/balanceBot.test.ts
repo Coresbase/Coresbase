@@ -34,7 +34,8 @@ function buildBot(game: CoreGame, onlyDefense?: DefenseType) {
     const defenses = onlyDefense ? [onlyDefense] : DAMAGE_DEFENSES
     for (const type of defenses) {
       const definition = PerimeterCore.DEFS[type]
-      if (game.money < definition.cost) continue
+      const buildCost = Math.ceil(definition.cost * game.costMultiplier(type, 'build'))
+      if (game.money < buildCost) continue
       const stats = PerimeterCore.towerStats(type, 1, null)
       const dps = stats.damage / stats.rate
       const bonus = type === 'antivirus' ? 1.12 : 1
@@ -53,7 +54,7 @@ function buildBot(game: CoreGame, onlyDefense?: DefenseType) {
             coverage += 1 / (1 + currentCoverage[index])
           }
           const stealthPriority = hasStealthThreat && stats.stealthHit ? 5 : 1
-          const score = coverage * dps * bonus * stealthPriority / definition.cost
+          const score = coverage * dps * bonus * stealthPriority / buildCost
           if (!best || score > best.score) best = { type, c, r, score }
         }
       }
@@ -79,6 +80,10 @@ function runBalanceTrial(
     while (game.state === 'wave' && frames < 12_000) {
       game.update(0.1)
       frames++
+    }
+    if (game.state === 'patch' && game.patchOffer.length) {
+      const choice = game.patchOffer[(seed + game.wave) % game.patchOffer.length]
+      game.choosePatch(choice)
     }
     if (game.state === 'lost' || frames >= 12_000) {
       return {
@@ -108,7 +113,7 @@ describe('automated balance bot', () => {
 
     expect(analystResults.filter((result) => result.won), JSON.stringify(analystResults)).toHaveLength(4)
     expect(architectResults.filter((result) => result.won).length, JSON.stringify(architectResults)).toBeLessThan(4)
-  }, 30_000)
+  }, 90_000)
 
   it('has no single damage defense that wins every map on Analyst', () => {
     const singleDefenseResults = DAMAGE_DEFENSES.map((defense) => ({
@@ -123,5 +128,5 @@ describe('automated balance bot', () => {
       singleDefenseResults.filter((strategy) => strategy.results.every((result) => result.won)),
       JSON.stringify(singleDefenseResults),
     ).toHaveLength(0)
-  }, 30_000)
+  }, 90_000)
 })
