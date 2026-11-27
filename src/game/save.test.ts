@@ -50,13 +50,81 @@ describe('guest save format', () => {
     })
 
     expect(migrated).toMatchObject({
-      version: 2,
+      version: 4,
       mapId: 'perimeter',
       difficulty: 'engineer',
       mode: 'campaign',
+      loadout: 'blue-team-lead',
+      incident: 'none',
       wave: 4,
       money: 75,
       integrity: 16,
+    })
+  })
+
+  it('migrates version 2 saves while defaulting their Patch and Week 9 state', () => {
+    const current = exportSave(createGame(1))
+    const migrated = parseSave({
+      ...current,
+      version: 2,
+      towers: [],
+    })
+
+    expect(migrated).toMatchObject({
+      version: 4,
+      patches: [],
+      patchOffer: [],
+      loadout: 'blue-team-lead',
+      incident: 'none',
+    })
+  })
+
+  it('migrates version 3 saves while preserving their Patches', () => {
+    const current = exportSave(createGame(2))
+    const migrated = parseSave({
+      ...current,
+      version: 3,
+      loadout: undefined,
+      incident: undefined,
+    })
+
+    expect(migrated).toMatchObject({
+      version: 4,
+      patches: current.patches,
+      patchOffer: current.patchOffer,
+      loadout: 'blue-team-lead',
+      incident: 'none',
+    })
+  })
+
+  it('rejects unknown Week 9 options and restores valid choices', () => {
+    const game = createGame(8, { loadout: 'pen-tester', incident: 'zero-day-season' })
+    const save = exportSave(game)
+
+    expect(parseSave({ ...save, loadout: 'unknown' })).toBeNull()
+    expect(parseSave({ ...save, incident: 'unknown' })).toBeNull()
+    expect(loadSave(save).config).toMatchObject({
+      loadout: 'pen-tester',
+      incident: 'zero-day-season',
+    })
+  })
+
+  it('preserves active Patches and an unresolved Patch offer across reloads', () => {
+    const game = createGame(12)
+    game.patchIds = ['zero-trust']
+    game.patchOffer = ['hot-standby', 'signature-update', 'honeynet']
+    game.state = 'patch'
+
+    const save = exportSave(game)
+    const restored = loadSave(save)
+
+    expect(restored.state).toBe('patch')
+    expect(restored.patchIds).toEqual(game.patchIds)
+    expect(restored.patchOffer).toEqual(game.patchOffer)
+    expect(exportSave(restored)).toMatchObject({
+      version: 4,
+      patches: game.patchIds,
+      patchOffer: game.patchOffer,
     })
   })
 

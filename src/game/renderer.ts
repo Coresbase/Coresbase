@@ -4,6 +4,7 @@ import { PerimeterCore } from './core'
 import { getMap } from './maps'
 import { exportSave, loadSave, type SaveData } from './save'
 import { readLocalLeaderboard, recordEndlessScore } from './scoreboard'
+import { INCIDENT_BY_ID, LOADOUT_BY_ID } from './runOptions'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
 export function mountGame(
@@ -37,8 +38,20 @@ export function mountGame(
   const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
   let config = initialSave
-    ? { mapId: initialSave.mapId, difficulty: initialSave.difficulty, mode: initialSave.mode }
-    : { mapId: P.DEFAULT_MAP_ID, difficulty: 'engineer', mode: 'campaign' };
+    ? {
+        mapId: initialSave.mapId,
+        difficulty: initialSave.difficulty,
+        mode: initialSave.mode,
+        loadout: initialSave.loadout,
+        incident: initialSave.incident,
+      }
+    : {
+        mapId: P.DEFAULT_MAP_ID,
+        difficulty: 'engineer',
+        mode: 'campaign',
+        loadout: 'blue-team-lead',
+        incident: 'none',
+      };
   let g = initialSave ? loadSave(initialSave) : newGame(config);
   const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave), muted: false, shake: 0, coreFlash: 0 };
   let particles = [];
@@ -452,14 +465,14 @@ export function mountGame(
       c.fillStyle = chk.ok ? C.def : C.threat;
       c.fillRect(hv.c, hv.r, 1, 1);
       c.globalAlpha = 1;
-      ring2(c, hv.c + 0.5, hv.r + 0.5, P.towerStats(ui.sel, 1).range, chk.ok ? C.def : C.threat);
+      ring2(c, hv.c + 0.5, hv.r + 0.5, g.getTowerStats(ui.sel, 1).range, chk.ok ? C.def : C.threat);
     } else if (hv && !ui.selTower) {
       const hover = g.towerAt(hv.c, hv.r);
-      if (hover) ring2(c, hover.x, hover.y, P.towerStats(hover.type, hover.level).range, C.muted);
+      if (hover) ring2(c, hover.x, hover.y, g.getTowerStats(hover.type, hover.level, hover.branch).range, C.muted);
     }
     const sel = ui.selTower ? g.getTower(ui.selTower) : null;
     if (sel) {
-      ring2(c, sel.x, sel.y, P.towerStats(sel.type, sel.level).range, C.money);
+      ring2(c, sel.x, sel.y, g.getTowerStats(sel.type, sel.level, sel.branch).range, C.money);
       c.strokeStyle = C.money;
       c.lineWidth = 0.05;
       rr(c, sel.c + 0.02, sel.r + 0.02, 0.96, 0.96, 0.14);
@@ -559,7 +572,7 @@ export function mountGame(
       const d = P.DEFS[k];
       html += '<button type="button" class="def" data-def="' + k + '" title="' + d.name + ' (key ' + d.hotkey + ')">' +
         '<canvas class="gl" data-kind="def:' + k + '" data-s="40"></canvas>' +
-        '<span>' + d.name + '</span><kbd>' + d.hotkey + '</kbd><span class="cost">$' + d.cost + '</span></button>';
+        '<span>' + d.name + '</span><kbd>' + d.hotkey + '</kbd><span class="cost" data-cost-for="' + k + '">$' + d.cost + '</span></button>';
     });
     $('shop').innerHTML = html;
     paintIcons($('shop'));
@@ -584,8 +597,8 @@ export function mountGame(
 
   /* ---------- inspector ---------- */
   function statsRows(type, lvl, showNext, branch) {
-    const s = P.towerStats(type, lvl, branch);
-    const n = showNext && lvl < P.MAX_LEVEL ? P.towerStats(type, lvl + 1, branch) : null;
+    const s = g.getTowerStats(type, lvl, branch);
+    const n = showNext && lvl < P.MAX_LEVEL ? g.getTowerStats(type, lvl + 1, branch) : null;
     const rows = [];
     function add(lab, val, nv) { rows.push('<dt>' + lab + '</dt><dd>' + val + (nv ? ' <i>→ ' + nv + '</i>' : '') + '</dd>'); }
     add('Range', s.range.toFixed(1) + ' cells', n && n.range.toFixed(1));
@@ -631,7 +644,7 @@ export function mountGame(
   function syncInspector() {
     const tw = ui.selTower ? g.getTower(ui.selTower) : null;
     if (ui.selTower && !tw) ui.selTower = null;
-    const upCost = tw ? P.upgradeCost(tw.type, tw.level) : null;
+    const upCost = tw ? g.getUpgradeCost(tw.type, tw.level) : null;
     const sig = [ui.sel, ui.selTower, tw && tw.level, tw && tw.targetMode, tw && tw.branch, tw && upCost !== null && g.money >= upCost, g.state].join('|');
     if (sig === inspSig) return;
     inspSig = sig;
@@ -642,7 +655,7 @@ export function mountGame(
       const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
       html = '<h2>Selected</h2><div class="insp-name"><span>' + d.name + '</span><span class="lv">LEVEL ' + tw.level + '/' + P.MAX_LEVEL + '</span></div>' +
         '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true, tw.branch) +
-        (P.towerStats(tw.type, tw.level).damage ? targetModeControl(tw) : '') +
+        (g.getTowerStats(tw.type, tw.level, tw.branch).damage ? targetModeControl(tw) : '') +
         branchControl(tw) +
         '<div class="row2"><button type="button" class="btn" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
@@ -667,12 +680,21 @@ export function mountGame(
     const countLabel = g.config.mode === 'endless' ? '∞' : g.waveLimit;
     $('foe-title').textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' of ' + countLabel : 'Next: wave ' + n + ' of ' + countLabel;
     const list = P.waveSummary(n, g.config.mode);
+    const extraZeroDays = INCIDENT_BY_ID.get(g.config.incident).extraZeroDaysPerWave;
+    if (extraZeroDays) {
+      const zeroDays = list.find((item) => item.type === 'zeroday');
+      if (zeroDays) zeroDays.count += extraZeroDays;
+      else list.push({ type: 'zeroday', count: extraZeroDays });
+    }
     let html = '';
     list.forEach(function (it) {
       const d = P.ENEMIES[it.type];
+      const note = d.stealth && g.config.loadout === 'soc-analyst'
+        ? 'SOC Analyst reveals it within half of any defense’s range.'
+        : d.note;
       html += '<div class="foe"><canvas class="gl" data-kind="foe:' + it.type + '" data-s="34"></canvas><div><b>' + d.name +
         '<span>×' + it.count + '</span>' + (d.stealth ? '<span class="tag">stealth</span>' : '') + (d.boss ? '<span class="tag">boss</span>' : '') +
-        '</b><small>' + d.note + '</small></div></div>';
+        '</b><small>' + note + '</small></div></div>';
     });
     $('foes').innerHTML = html || '<p class="hint">No more waves.</p>';
     paintIcons($('foes'));
@@ -681,12 +703,15 @@ export function mountGame(
   /* ---------- HUD ---------- */
   let hudSig = '';
   function syncHud() {
-    const sig = [g.integrity, g.money, g.wave, g.state, g.config.mapId, g.config.difficulty, g.config.mode, ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
+    const sig = [g.integrity, g.money, g.wave, g.state, g.config.mapId, g.config.difficulty, g.config.mode, g.patchIds.join(','), ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
     if (sig === hudSig) return;
     hudSig = sig;
     const mapName = g.map.name;
     const difficultyName = P.DIFFICULTIES[g.config.difficulty].name;
-    $('hud-run').textContent = mapName + ' · ' + difficultyName + ' · ' + P.MODES[g.config.mode];
+    const loadoutName = LOADOUT_BY_ID.get(g.config.loadout).name;
+    const incidentName = INCIDENT_BY_ID.get(g.config.incident).name;
+    $('hud-run').textContent = mapName + ' · ' + difficultyName + ' · ' + P.MODES[g.config.mode] +
+      ' · ' + loadoutName + (g.config.incident === 'none' ? '' : ' · ' + incidentName);
     $('hud-int').textContent = g.integrity + '/' + P.START_INTEGRITY;
     const pct = Math.max(0, g.integrity / P.START_INTEGRITY);
     $('hud-bar').style.width = (pct * 100) + '%';
@@ -708,7 +733,9 @@ export function mountGame(
         : 'Start wave ' + (g.wave + 1);
     } else {
       b.disabled = true;
-      b.textContent = g.state === 'wave' ? 'Wave ' + g.wave + ' running' : 'Shift over';
+      b.textContent = g.state === 'wave'
+        ? 'Wave ' + g.wave + ' running'
+        : g.state === 'patch' ? 'Choose a Patch' : 'Shift over';
     }
     $('btn-speed').textContent = ui.speed + '×';
     $('btn-pause').textContent = ui.paused ? 'Resume' : 'Pause';
@@ -716,9 +743,42 @@ export function mountGame(
     const defs = document.querySelectorAll('.def');
     for (let i = 0; i < defs.length; i++) {
       const k = defs[i].getAttribute('data-def');
+      const cost = Math.ceil(P.DEFS[k].cost * g.costMultiplier(k, 'build'));
+      defs[i].querySelector('.cost').textContent = '$' + cost;
       defs[i].classList.toggle('sel', ui.sel === k);
-      defs[i].classList.toggle('poor', g.money < P.DEFS[k].cost);
+      defs[i].classList.toggle('poor', g.money < cost);
     }
+  }
+
+  let patchSig = '';
+  function syncActivePatches() {
+    const sig = g.patchIds.join('|');
+    if (sig === patchSig) return;
+    patchSig = sig;
+    const container = $('active-patches');
+    container.innerHTML = g.patchIds.length
+      ? g.patchIds.map(function (id) {
+        const patch = P.PATCHES.find((item) => item.id === id);
+        return patch
+          ? '<div class="active-patch"><b>' + patch.name + '</b><span>' + patch.decision + '</span></div>'
+          : '';
+      }).join('')
+      : '<p class="hint">No Patches selected yet.</p>';
+  }
+
+  function showPatchOffer() {
+    const choices = $('patch-choices');
+    choices.innerHTML = g.patchOffer.map(function (id) {
+      const patch = P.PATCHES.find((item) => item.id === id);
+      if (!patch) return '';
+      return '<button type="button" class="patch-choice" data-patch="' + patch.id + '">' +
+        '<span class="patch-rarity">' + patch.rarity + ' Patch</span>' +
+        '<strong>' + patch.name + '</strong>' +
+        '<p>' + patch.description + '</p>' +
+        '<p class="patch-decision">' + patch.decision + '</p>' +
+        '</button>';
+    }).join('');
+    $('patch-overlay').hidden = g.patchOffer.length === 0;
   }
 
   /* ---------- events from the game ---------- */
@@ -818,6 +878,12 @@ export function mountGame(
           toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200);
           beep(523, 0.14, 'triangle', 0.05, 784);
           break;
+        case 'patch-offer':
+          showPatchOffer();
+          break;
+        case 'patch-selected':
+          toast(e.name + ' Patch selected');
+          break;
         case 'divert':
           toast('Threat diverted toward a Honeypot');
           break;
@@ -844,19 +910,23 @@ export function mountGame(
   }
 
   /* ---------- actions ---------- */
-  const REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.' };
+  const REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.', patch: 'Choose a Patch before changing your defenses.' };
 
   function readSelectedConfig() {
     return {
       mapId: $('map-select').value,
       difficulty: $('difficulty-select').value,
-      mode: $('mode-select').value
+      mode: $('mode-select').value,
+      loadout: $('loadout-select').value,
+      incident: $('incident-select').value,
     };
   }
 
   function syncRunSelection() {
     const map = getMap(config.mapId);
     $('map-description').textContent = map.description;
+    $('loadout-description').textContent = LOADOUT_BY_ID.get(config.loadout).description;
+    $('incident-description').textContent = INCIDENT_BY_ID.get(config.incident).description;
     $('run-settings-note').textContent = config.mode === 'endless'
       ? 'Endless keeps scaling after the campaign waves. Your best score is stored only in this browser.'
       : 'Campaign length and starting budget depend on difficulty.';
@@ -965,6 +1035,26 @@ export function mountGame(
     const b = ev.target.closest('.def');
     if (b && ui.started) selectDef(b.getAttribute('data-def'));
   }, { signal: lifecycle.signal });
+  $('patch-choices').addEventListener('click', function (ev) {
+    const button = ev.target.closest('button[data-patch]');
+    if (!button) return;
+    const result = g.choosePatch(button.getAttribute('data-patch'));
+    if (!result.ok) {
+      toast('That Patch is no longer available.');
+      return;
+    }
+    $('patch-overlay').hidden = true;
+    syncActivePatches();
+    inspSig = '';
+    hudSig = '';
+    if (onSave) {
+      try {
+        onSave(exportSave(g));
+      } catch {
+        toast('Progress could not be saved in this browser.');
+      }
+    }
+  }, { signal: lifecycle.signal });
   $('inspector').addEventListener('click', function (ev) {
     const branch = ev.target.closest('button[data-branch]');
     if (branch && ui.selTower) {
@@ -1058,16 +1148,24 @@ export function mountGame(
   $('map-select').value = config.mapId;
   $('difficulty-select').value = config.difficulty;
   $('mode-select').value = config.mode;
+  $('loadout-select').value = config.loadout;
+  $('incident-select').value = config.incident;
   if (initialSave) {
     $('map-select').disabled = true;
     $('difficulty-select').disabled = true;
     $('mode-select').disabled = true;
+    $('loadout-select').disabled = true;
+    $('incident-select').disabled = true;
   }
   $('map-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
   $('difficulty-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
   $('mode-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
+  $('loadout-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
+  $('incident-select').addEventListener('change', updateRunConfig, { signal: lifecycle.signal });
   syncRunSelection();
   if (initialSave) $('intro').hidden = true;
+  if (g.patchOffer.length) showPatchOffer();
+  syncActivePatches();
   resize();
   window.addEventListener('resize', resize, { signal: lifecycle.signal });
   const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;

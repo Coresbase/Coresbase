@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import netwardLogo from './assets/coresbase.png'
 import { PerimeterCore } from './game/core'
+import { INCIDENTS, LOADOUTS } from './game/runOptions'
 import { mountGame } from './game/renderer'
 import type { SaveData } from './game/save'
 import './App.css'
@@ -19,7 +20,9 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
     <div className="app" id="game-app">
       <header className="hud">
         <div className="brand">
+          <a href="/">
           <img className="brand-logo" src={netwardLogo} alt="NetWard logo" />
+          </a>
           <span>
             <small id="hud-run">Security operations · 12-wave shift</small>
           </span>
@@ -78,6 +81,15 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
             </div>
           </div>
 
+          <div className="overlay" id="patch-overlay" hidden>
+            <section className="card patch-card" aria-labelledby="patch-title" aria-describedby="patch-prompt">
+              <p className="eyebrow">Between-wave upgrade</p>
+              <h1 id="patch-title">Choose one Patch</h1>
+              <p className="lede" id="patch-prompt">Select one permanent effect for this run.</p>
+              <div id="patch-choices" className="patch-choices" />
+            </section>
+          </div>
+
           <div className="overlay" id="intro">
             <div className="card">
               <img className="intro-logo" src={netwardLogo} alt="" />
@@ -119,6 +131,24 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
                     ))}
                   </select>
                 </label>
+                <label htmlFor="loadout-select">
+                  Loadout
+                  <select id="loadout-select" defaultValue="blue-team-lead">
+                    {LOADOUTS.map((loadout) => (
+                      <option key={loadout.id} value={loadout.id}>{loadout.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <p id="loadout-description" className="hint" aria-live="polite" />
+                <label htmlFor="incident-select">
+                  Optional incident
+                  <select id="incident-select" defaultValue="none">
+                    {INCIDENTS.map((incident) => (
+                      <option key={incident.id} value={incident.id}>{incident.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <p id="incident-description" className="hint" aria-live="polite" />
                 <p id="run-settings-note" className="hint" aria-live="polite" />
                 <p id="endless-best" className="hint" aria-live="polite" />
               </div>
@@ -164,6 +194,10 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
             <section className="box">
               <h2>Defenses</h2>
               <div className="shop" id="shop" />
+            </section>
+            <section className="box">
+              <h2>Run Patches</h2>
+              <div id="active-patches" className="active-patches" aria-live="polite" />
             </section>
             <section className="box" id="inspector" aria-live="polite" />
             <section className="box">

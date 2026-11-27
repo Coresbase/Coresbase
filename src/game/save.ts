@@ -1,5 +1,12 @@
 import { createGame, PerimeterCore, type CoreGame, type RunConfig } from './core'
 import { buildRoute, DEFAULT_MAP_ID, getMap } from './maps'
+import { PATCH_BY_ID, PATCHES } from './patches'
+import {
+  DEFAULT_INCIDENT_ID,
+  DEFAULT_LOADOUT_ID,
+  INCIDENT_BY_ID,
+  LOADOUT_BY_ID,
+} from './runOptions'
 
 export type DefenseType =
   | 'firewall'
@@ -16,10 +23,12 @@ export type TargetMode = 'first' | 'last' | 'strongest' | 'weakest'
 export type DefenseBranch = 'alpha' | 'beta'
 
 export interface SaveData {
-  version: 2
+  version: 4
   mapId: string
   difficulty: RunConfig['difficulty']
   mode: RunConfig['mode']
+  loadout: RunConfig['loadout']
+  incident: RunConfig['incident']
   wave: number
   money: number
   integrity: number
@@ -30,13 +39,16 @@ export interface SaveData {
     level: number
     branch: DefenseBranch | null
     targetMode: TargetMode
+    invested: number
   }[]
+  patches: string[]
+  patchOffer: string[]
   updatedAt: number
   completed: boolean
 }
 
 type GameForSave = Pick<CoreGame, 'state' | 'wave' | 'waveLimit' | 'money' | 'integrity' | 'towers'>
-  & Pick<CoreGame, 'config' | 'map'>
+  & Pick<CoreGame, 'config' | 'map' | 'patchIds' | 'patchOffer'>
 
 const DEFENSE_TYPES = new Set<DefenseType>([
   'firewall',
@@ -55,6 +67,8 @@ const MAX_MONEY = 100_000
 const MAX_TOWERS = PerimeterCore.COLS * PerimeterCore.ROWS
 const DIFFICULTIES = new Set<RunConfig['difficulty']>(['analyst', 'engineer', 'architect'])
 const MODES = new Set<RunConfig['mode']>(['campaign', 'endless'])
+const LOADOUTS = new Set(LOADOUT_BY_ID.keys())
+const INCIDENTS = new Set(INCIDENT_BY_ID.keys())
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -73,13 +87,17 @@ function isBranch(value: unknown): value is DefenseBranch {
 }
 
 export function parseSave(input: unknown): SaveData | null {
-  if (!isRecord(input) || (input.version !== 1 && input.version !== 2)) return null
+  if (!isRecord(input) || ![1, 2, 3, 4].includes(input.version as number)) return null
 
   const mapId = input.version === 1 ? DEFAULT_MAP_ID : input.mapId
   const difficulty = input.version === 1 ? 'engineer' : input.difficulty
   const mode = input.version === 1 ? 'campaign' : input.mode
+  const loadout = input.version === 4 ? input.loadout : DEFAULT_LOADOUT_ID
+  const incident = input.version === 4 ? input.incident : DEFAULT_INCIDENT_ID
   if (typeof mapId !== 'string' || typeof difficulty !== 'string' || typeof mode !== 'string') return null
   if (!DIFFICULTIES.has(difficulty as RunConfig['difficulty']) || !MODES.has(mode as RunConfig['mode'])) return null
+  if (typeof loadout !== 'string' || !LOADOUTS.has(loadout as RunConfig['loadout'])) return null
+  if (typeof incident !== 'string' || !INCIDENTS.has(incident as RunConfig['incident'])) return null
 
   let map
   try {
@@ -90,6 +108,8 @@ export function parseSave(input: unknown): SaveData | null {
   const pathCells = new Set(map.routes.flatMap((route) => [...buildRoute(route.waypoints).cells]))
 
   const { wave, money, integrity, towers, updatedAt } = input
+  const patches = input.version === 3 || input.version === 4 ? input.patches : []
+  const patchOffer = input.version === 3 || input.version === 4 ? input.patchOffer : []
   const completed = input.completed === true
 
   const maxWave = mode === 'endless'
@@ -103,6 +123,16 @@ export function parseSave(input: unknown): SaveData | null {
     return null
   }
   if (!Array.isArray(towers) || towers.length > MAX_TOWERS) return null
+  if (
+    !Array.isArray(patches) ||
+    patches.length > PATCHES.length ||
+    patches.some((id) => typeof id !== 'string' || !PATCH_BY_ID.has(id)) ||
+    new Set(patches).size !== patches.length ||
+    !Array.isArray(patchOffer) ||
+    patchOffer.length > 3 ||
+    patchOffer.some((id) => typeof id !== 'string' || !PATCH_BY_ID.has(id) || patches.includes(id)) ||
+    new Set(patchOffer).size !== patchOffer.length
+  ) return null
   if (input.completed !== undefined && typeof input.completed !== 'boolean') return null
   if (completed && (mode === 'endless' || wave !== maxWave)) return null
   if (updatedAt !== undefined && (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) || updatedAt < 0)) {
@@ -144,6 +174,14 @@ export function parseSave(input: unknown): SaveData | null {
 
     const targetMode = rawTower.targetMode === undefined ? 'first' : rawTower.targetMode
     if (!isTargetMode(targetMode)) return null
+    let legacyInvested = PerimeterCore.DEFS[rawTower.type].cost
+    for (let upgradeLevel = 1; upgradeLevel < (level as number); upgradeLevel++) {
+      legacyInvested += PerimeterCore.upgradeCost(rawTower.type, upgradeLevel) || 0
+    }
+    const invested = rawTower.invested === undefined ? legacyInvested : rawTower.invested
+    if (typeof invested !== 'number' || !Number.isFinite(invested) || invested < 0 || invested > MAX_MONEY) {
+      return null
+    }
 
     parsedTowers.push({
       type: rawTower.type,
@@ -152,18 +190,23 @@ export function parseSave(input: unknown): SaveData | null {
       level: level as number,
       branch,
       targetMode,
+      invested: Math.floor(invested),
     })
   }
 
   return {
-    version: 2,
+    version: 4,
     mapId,
     difficulty: difficulty as RunConfig['difficulty'],
     mode: mode as RunConfig['mode'],
+    loadout: loadout as RunConfig['loadout'],
+    incident: incident as RunConfig['incident'],
     wave: wave as number,
     money: Math.floor(money),
     integrity: integrity as number,
     towers: parsedTowers,
+    patches: patches as string[],
+    patchOffer: patchOffer as string[],
     updatedAt: typeof updatedAt === 'number' ? updatedAt : 0,
     completed,
   }
@@ -176,21 +219,26 @@ export function exportSave(game: GameForSave): SaveData {
 
   const completed = game.state === 'won'
   const save = parseSave({
-    version: 2,
+    version: 4,
     mapId: game.config.mapId,
     difficulty: game.config.difficulty,
     mode: game.config.mode,
+    loadout: game.config.loadout,
+    incident: game.config.incident,
     wave: completed ? game.waveLimit : Math.max(1, game.wave + 1),
     money: game.money,
     integrity: game.integrity,
-    towers: game.towers.map(({ type, c, r, level, branch, targetMode }) => ({
+    towers: game.towers.map(({ type, c, r, level, branch, targetMode, invested }) => ({
       type,
       c,
       r,
       level,
       branch,
       targetMode,
+      invested,
     })),
+    patches: game.patchIds,
+    patchOffer: game.patchOffer,
     updatedAt: Date.now(),
     completed,
   })
@@ -207,10 +255,14 @@ export function loadSave(input: unknown) {
     mapId: save.mapId,
     difficulty: save.difficulty,
     mode: save.mode,
+    loadout: save.loadout,
+    incident: save.incident,
   })
   game.recordEvents = true
   game.money = MAX_MONEY
   game.wave = save.wave - 1
+  game.patchIds = save.patches.slice()
+  game.patchOffer = save.patchOffer.slice()
 
   for (const tower of save.towers) {
     const placed = game.place(tower.type, tower.c, tower.r)
@@ -228,12 +280,13 @@ export function loadSave(input: unknown) {
     if (!game.setTargetMode(placed.tower.id, tower.targetMode)) {
       throw new Error('A saved defense targeting mode could not be restored.')
     }
+    placed.tower.invested = tower.invested
   }
 
   game.money = save.money
   game.integrity = save.integrity
   game.wave = save.completed ? game.waveLimit : save.wave - 1
-  game.state = save.completed ? 'won' : 'build'
+  game.state = save.completed ? 'won' : save.patchOffer.length ? 'patch' : 'build'
   game.events = []
 
   if (save.completed) game.emit({ type: 'won' })

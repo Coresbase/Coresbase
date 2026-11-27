@@ -2,6 +2,13 @@
 // @ts-nocheck
 'use strict';
 import { buildRoute, DEFAULT_MAP_ID, getMap, MAPS, positionAt } from './maps'
+import { PATCHES, PATCH_BY_ID, type PatchDefinition } from './patches'
+import {
+  DEFAULT_INCIDENT_ID,
+  DEFAULT_LOADOUT_ID,
+  INCIDENT_BY_ID,
+  LOADOUT_BY_ID,
+} from './runOptions'
 /*
  * Perimeter: game logic only. No DOM, no canvas, no timers.
  * The renderer reads state from a Game instance; tests drive it headless.
@@ -213,10 +220,14 @@ export const PerimeterCore = (function () {
     this.config = {
       mapId: config && config.mapId || DEFAULT_MAP_ID,
       difficulty: config && config.difficulty || 'engineer',
-      mode: config && config.mode || 'campaign'
+      mode: config && config.mode || 'campaign',
+      loadout: config && config.loadout || DEFAULT_LOADOUT_ID,
+      incident: config && config.incident || DEFAULT_INCIDENT_ID,
     };
     if (!DIFFICULTIES[this.config.difficulty]) throw new Error('Unknown difficulty: ' + this.config.difficulty);
     if (!MODES[this.config.mode]) throw new Error('Unknown game mode: ' + this.config.mode);
+    if (!LOADOUT_BY_ID.has(this.config.loadout)) throw new Error('Unknown loadout: ' + this.config.loadout);
+    if (!INCIDENT_BY_ID.has(this.config.incident)) throw new Error('Unknown incident: ' + this.config.incident);
     getMap(this.config.mapId);
     this.recordEvents = false;
     this.reset();
@@ -231,10 +242,11 @@ export const PerimeterCore = (function () {
     }
     this.waveLimit = waveCount(this.config);
     this.rng = mulberry32(this.seed);
-    this.money = DIFFICULTIES[this.config.difficulty].budget;
+    const incident = INCIDENT_BY_ID.get(this.config.incident);
+    this.money = Math.floor(DIFFICULTIES[this.config.difficulty].budget * incident.startingBudgetMultiplier);
     this.integrity = START_INTEGRITY;
     this.wave = 0;
-    this.state = 'build'; // build | wave | won | lost
+    this.state = 'build'; // build | wave | patch | won | lost
     this.towers = [];
     this.enemies = [];
     this.projectiles = [];
@@ -246,6 +258,9 @@ export const PerimeterCore = (function () {
     this.stats = { kills: 0, leaks: 0, built: 0 };
     this.leaks = [];
     this.pendingClears = [];
+    this.patchIds = [];
+    this.patchOffer = [];
+    this.hotStandbyUsed = false;
   };
 
   Game.prototype.routeFor = function (routeId) {
@@ -279,6 +294,72 @@ export const PerimeterCore = (function () {
     if (this.recordEvents) this.events.push(ev);
   };
 
+  Game.prototype.patchEffects = function () {
+    return this.patchIds.flatMap((id) => PATCH_BY_ID.get(id)?.effects || []);
+  };
+
+  Game.prototype.costMultiplier = function (type, category) {
+    const incident = INCIDENT_BY_ID.get(this.config.incident);
+    const loadout = LOADOUT_BY_ID.get(this.config.loadout);
+    const patchMultiplier = this.patchEffects().reduce((multiplier, effect) => {
+      if (effect.hook !== 'cost' || (effect.defense && effect.defense !== type)) return multiplier;
+      return effect.category === 'all' || effect.category === category
+        ? multiplier * effect.multiplier
+        : multiplier;
+    }, 1);
+    const incidentMultiplier = category === 'build'
+      ? incident.buildCostMultiplier
+      : incident.upgradeCostMultiplier;
+    const loadoutMultiplier = category === 'upgrade' ? loadout.upgradeCostMultiplier || 1 : 1;
+    return patchMultiplier * incidentMultiplier * loadoutMultiplier;
+  };
+
+  Game.prototype.getTowerStats = function (type, level, branch) {
+    const stats = towerStats(type, level, branch);
+    for (const effect of this.patchEffects()) {
+      if (effect.hook === 'stat' && (!effect.defense || effect.defense === type)) {
+        stats[effect.stat] = effect.operation === 'add'
+          ? stats[effect.stat] + effect.value
+          : stats[effect.stat] * effect.value;
+      } else if (effect.hook === 'flat-damage' && effect.defense === type) {
+        stats.damage = effect.value;
+        stats.rate = effect.rate;
+      }
+    }
+    return stats;
+  };
+
+  Game.prototype.drawPatchOffer = function () {
+    const available = PATCHES.filter((patch) => !this.patchIds.includes(patch.id));
+    const offered = [];
+    while (offered.length < 3 && available.length) {
+      const weights = available.map((patch) => patch.rarity === 'epic' ? 1 : patch.rarity === 'rare' ? 2 : 4);
+      const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+      let choice = this.rng() * totalWeight;
+      let index = 0;
+      while (index < weights.length - 1 && choice >= weights[index]) {
+        choice -= weights[index];
+        index++;
+      }
+      offered.push(available.splice(index, 1)[0].id);
+    }
+    return offered;
+  };
+
+  Game.prototype.choosePatch = function (id) {
+    if (this.state !== 'patch' || !this.patchOffer.includes(id)) return { ok: false, reason: 'invalid' };
+    const patch = PATCH_BY_ID.get(id);
+    if (!patch) return { ok: false, reason: 'invalid' };
+    this.patchIds.push(id);
+    this.patchOffer = [];
+    for (const effect of patch.effects) {
+      if (effect.hook === 'starting-money') this.money += effect.amount;
+    }
+    this.state = 'build';
+    this.emit({ type: 'patch-selected', id: patch.id, name: patch.name });
+    return { ok: true, patch };
+  };
+
   Game.prototype.towerAt = function (c, r) {
     for (let i = 0; i < this.towers.length; i++) {
       if (this.towers[i].c === c && this.towers[i].r === r) return this.towers[i];
@@ -296,18 +377,21 @@ export const PerimeterCore = (function () {
   Game.prototype.checkPlace = function (type, c, r) {
     if (!DEFS[type]) return { ok: false, reason: 'unknown' };
     if (this.state === 'won' || this.state === 'lost') return { ok: false, reason: 'over' };
+    if (this.state === 'patch') return { ok: false, reason: 'patch' };
     if (c < 0 || r < 0 || c >= this.map.cols || r >= this.map.rows) return { ok: false, reason: 'bounds' };
     if (this.pathCell(c, r)) return { ok: false, reason: 'lane' };
     if (this.regionAt(c, r)) return { ok: false, reason: 'blocked' };
     if (this.towerAt(c, r)) return { ok: false, reason: 'occupied' };
-    if (this.money < DEFS[type].cost) return { ok: false, reason: 'money' };
+    if (this.money < Math.ceil(DEFS[type].cost * this.costMultiplier(type, 'build'))) {
+      return { ok: false, reason: 'money' };
+    }
     return { ok: true };
   };
 
   Game.prototype.place = function (type, c, r) {
     const chk = this.checkPlace(type, c, r);
     if (!chk.ok) return chk;
-    const cost = DEFS[type].cost;
+    const cost = Math.ceil(DEFS[type].cost * this.costMultiplier(type, 'build'));
     this.money -= cost;
     const t = {
       id: this.nextId++, type: type, c: c, r: r,
@@ -322,9 +406,10 @@ export const PerimeterCore = (function () {
   };
 
   Game.prototype.upgrade = function (id) {
+    if (this.state === 'patch') return { ok: false, reason: 'patch' };
     const t = this.getTower(id);
     if (!t) return { ok: false, reason: 'missing' };
-    const cost = upgradeCost(t.type, t.level);
+    const cost = this.getUpgradeCost(t.type, t.level);
     if (cost === null) return { ok: false, reason: 'max' };
     if (this.money < cost) return { ok: false, reason: 'money' };
     this.money -= cost;
@@ -335,6 +420,7 @@ export const PerimeterCore = (function () {
   };
 
   Game.prototype.chooseBranch = function (id, branch) {
+    if (this.state === 'patch') return { ok: false, reason: 'patch' };
     const t = this.getTower(id);
     if (!t || t.level !== MAX_LEVEL || t.branch) return { ok: false, reason: 'invalid' };
     if (branch !== 'alpha' && branch !== 'beta') return { ok: false, reason: 'invalid' };
@@ -343,14 +429,34 @@ export const PerimeterCore = (function () {
     return { ok: true, tower: t };
   };
 
+  Game.prototype.getUpgradeCost = function (type, level) {
+    const cost = upgradeCost(type, level);
+    return cost === null ? null : Math.ceil(cost * this.costMultiplier(type, 'upgrade'));
+  };
+
   Game.prototype.sellValue = function (t) {
-    return Math.floor(t.invested * SELL_RATIO);
+    const saleEffects = this.patchEffects().filter((effect) => effect.hook === 'sale-refund');
+    const loadoutRefund = LOADOUT_BY_ID.get(this.config.loadout).sellRefundFraction;
+    let refund = Math.max(SELL_RATIO, loadoutRefund || SELL_RATIO, ...saleEffects
+      .filter((effect) => effect.limit === 'unlimited')
+      .map((effect) => effect.fraction));
+    if (!this.hotStandbyUsed) {
+      refund = Math.max(refund, ...saleEffects
+        .filter((effect) => effect.limit === 'once-per-wave')
+        .map((effect) => effect.fraction));
+    }
+    return Math.floor(t.invested * refund);
   };
 
   Game.prototype.sell = function (id) {
+    if (this.state === 'patch') return { ok: false, reason: 'patch' };
     const t = this.getTower(id);
     if (!t) return { ok: false, reason: 'missing' };
-    this.money += this.sellValue(t);
+    const refund = this.sellValue(t);
+    if (!this.hotStandbyUsed && this.patchEffects().some(
+      (effect) => effect.hook === 'sale-refund' && effect.limit === 'once-per-wave',
+    )) this.hotStandbyUsed = true;
+    this.money += refund;
     this.towers = this.towers.filter(function (o) { return o.id !== id; });
     this.emit({ type: 'sell', x: t.x, y: t.y });
     return { ok: true };
@@ -365,6 +471,12 @@ export const PerimeterCore = (function () {
         q.push({ t: startAt + g[3] + i * g[2], type: g[0], wave: wave, routeId: routeId });
       }
     });
+    const extraZeroDays = INCIDENT_BY_ID.get(this.config.incident).extraZeroDaysPerWave;
+    for (let i = 0; i < extraZeroDays; i++) {
+      const routes = this.map.routes;
+      const routeId = routes[(wave + i - 1) % routes.length].id;
+      q.push({ t: startAt + 2 + i * 1.4, type: 'zeroday', wave: wave, routeId: routeId });
+    }
     q.sort(function (a, b) { return a.t - b.t; });
   };
 
@@ -446,7 +558,17 @@ export const PerimeterCore = (function () {
     if (e.dead) return;
     let mult = 1;
     if (bonus && e.tags.indexOf(bonus.tag) !== -1) mult = bonus.mult;
-    let amount = Math.max(1, base * mult * e.vuln - e.armor);
+    const sourceEffects = this.patchEffects().filter((effect) =>
+      effect.hook === 'ignore-armor' && effect.defense === sourceType,
+    );
+    let amount = Math.max(1, base * mult * e.vuln - (sourceEffects.length ? 0 : e.armor));
+    for (const effect of this.patchEffects()) {
+      if (
+        effect.hook === 'damage-vs-tag' &&
+        (!effect.defense || effect.defense === sourceType) &&
+        (e.type === effect.tag || e.tags.includes(effect.tag))
+      ) amount *= effect.multiplier;
+    }
     if (e.type === 'apt' && sourceType) {
       if (e.adaptedType === sourceType) amount *= 0.55;
       e.adaptDamage[sourceType] = (e.adaptDamage[sourceType] || 0) + amount;
@@ -465,9 +587,14 @@ export const PerimeterCore = (function () {
     e.hitFlash = 0.08;
     if (e.hp <= 0) {
       e.dead = true;
-      this.money += e.reward;
+      const rewardMultiplier = this.patchEffects().reduce(
+        (multiplier, effect) => effect.hook === 'kill-reward' ? multiplier * effect.multiplier : multiplier,
+        INCIDENT_BY_ID.get(this.config.incident).killRewardMultiplier,
+      );
+      const reward = Math.round(e.reward * rewardMultiplier);
+      this.money += reward;
       this.stats.kills++;
-      this.emit({ type: 'kill', x: e.x, y: e.y, reward: e.reward, kind: e.type });
+      this.emit({ type: 'kill', x: e.x, y: e.y, reward: reward, kind: e.type });
       if (e.type === 'worm') this.spawnSplit(e);
     }
   };
@@ -490,6 +617,7 @@ export const PerimeterCore = (function () {
   };
 
   Game.prototype.setTargetMode = function (id, mode) {
+    if (this.state === 'patch') return false;
     const t = this.getTower(id);
     if (!t || ['first', 'last', 'strongest', 'weakest'].indexOf(mode) === -1) return false;
     t.targetMode = mode;
@@ -539,10 +667,29 @@ export const PerimeterCore = (function () {
       e.vuln = 1;
       e.revealed = !e.stealth;
     }
+    const detectionFraction = LOADOUT_BY_ID.get(this.config.loadout).stealthDetectionFraction;
+    if (detectionFraction) {
+      for (i = 0; i < this.enemies.length; i++) {
+        e = this.enemies[i];
+        if (!e.stealth) continue;
+        for (j = 0; j < this.towers.length; j++) {
+          t = this.towers[j];
+          s = this.getTowerStats(t.type, t.level, t.branch);
+          if (s.range <= 0) continue;
+          dx = e.x - t.x;
+          dy = e.y - t.y;
+          const detectionRange = s.range * detectionFraction;
+          if (dx * dx + dy * dy <= detectionRange * detectionRange) {
+            e.revealed = true;
+            break;
+          }
+        }
+      }
+    }
     for (i = 0; i < this.towers.length; i++) {
       t = this.towers[i];
       if (t.disabled > 0) t.disabled = Math.max(0, t.disabled - dt);
-      s = towerStats(t.type, t.level, t.branch);
+      s = this.getTowerStats(t.type, t.level, t.branch);
       if (!s.slow && !s.reveal && !s.vuln && !s.shield) continue;
       const r2 = s.range * s.range;
       for (j = 0; j < this.enemies.length; j++) {
@@ -572,7 +719,7 @@ export const PerimeterCore = (function () {
       for (j = 0; j < this.towers.length; j++) {
         t = this.towers[j];
         if (t.type !== 'honeypot' || e.luredBy.indexOf(t.id) !== -1) continue;
-        s = towerStats(t.type, t.level, t.branch);
+        s = this.getTowerStats(t.type, t.level, t.branch);
         dx = e.x - t.x;
         dy = e.y - t.y;
         if (dx * dx + dy * dy > s.range * s.range) continue;
@@ -663,7 +810,7 @@ export const PerimeterCore = (function () {
             if (other.type !== 'vault') return false;
             const vx = nearest.x - other.x;
             const vy = nearest.y - other.y;
-            return vx * vx + vy * vy <= towerStats('vault', other.level, other.branch).range ** 2;
+            return vx * vx + vy * vy <= this.getTowerStats('vault', other.level, other.branch).range ** 2;
           });
           if (!vaultProtected) nearest.disabled = 4;
           e.kitUsed = true;
@@ -695,7 +842,7 @@ export const PerimeterCore = (function () {
       if (t.disabled > 0) continue;
       if (t.flash > 0) t.flash -= dt;
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 1.8);
-      s = towerStats(t.type, t.level);
+      s = this.getTowerStats(t.type, t.level, t.branch);
       if (!s.damage) continue;
       t.cd -= dt;
       if (t.cd > 0) continue;
@@ -761,7 +908,7 @@ export const PerimeterCore = (function () {
       let repair = 0;
       for (let i = 0; i < this.towers.length; i++) {
         if (this.towers[i].type === 'patchserver') {
-          repair += towerStats('patchserver', this.towers[i].level, this.towers[i].branch).repair;
+          repair += this.getTowerStats('patchserver', this.towers[i].level, this.towers[i].branch).repair;
         }
       }
       if (repair > 0) {
@@ -769,11 +916,18 @@ export const PerimeterCore = (function () {
         this.emit({ type: 'repair', amount: repair });
       }
       this.pendingClears = [];
+      this.hotStandbyUsed = false;
       if (this.wave >= this.waveLimit) {
         this.state = 'won';
         this.emit({ type: 'won' });
       } else {
-        this.state = 'build';
+        this.patchOffer = this.drawPatchOffer();
+        if (this.patchOffer.length) {
+          this.state = 'patch';
+          this.emit({ type: 'patch-offer', patchIds: this.patchOffer.slice() });
+        } else {
+          this.state = 'build';
+        }
       }
     }
   };
@@ -782,6 +936,7 @@ export const PerimeterCore = (function () {
     COLS: COLS, ROWS: ROWS, WAYPOINTS: WAYPOINTS, CORE_CELL: CORE_CELL,
     PATH: PATH, DEFS: DEFS, DEF_ORDER: DEF_ORDER, ENEMIES: ENEMIES, WAVES: WAVES,
     MAX_LEVEL: MAX_LEVEL, START_INTEGRITY: START_INTEGRITY, BRANCHES: BRANCHES,
+    PATCHES: PATCHES,
     MAPS: MAPS, DIFFICULTIES: DIFFICULTIES, MODES: MODES, DEFAULT_MAP_ID: DEFAULT_MAP_ID,
     earlyWaveBonus: earlyWaveBonus, waveCount: waveCount, groupsForWave: groupsForWave,
     Game: Game, posAt: posAt, isPathCell: isPathCell,
@@ -794,9 +949,12 @@ export type CoreTower = {
   type: string
   c: number
   r: number
+  x: number
+  y: number
   level: number
   branch: 'alpha' | 'beta' | null
   targetMode: 'first' | 'last' | 'strongest' | 'weakest'
+  invested: number
 }
 
 export type CoreEnemy = {
@@ -809,7 +967,9 @@ export type CoreEnemy = {
   y: number
   hp: number
   maxHp: number
+  reward: number
   dead: boolean
+  revealed: boolean
   luredBy: number[]
   detour: {
     phase: 'to-decoy' | 'return'
@@ -835,7 +995,10 @@ export type CoreGame = {
   money: number
   integrity: number
   wave: number
-  state: 'build' | 'wave' | 'won' | 'lost'
+  state: 'build' | 'wave' | 'patch' | 'won' | 'lost'
+  pendingClears: number[]
+  patchIds: string[]
+  patchOffer: string[]
   towers: CoreTower[]
   enemies: CoreEnemy[]
   events: { type: string; [key: string]: unknown }[]
@@ -848,9 +1011,14 @@ export type CoreGame = {
   place(type: string, c: number, r: number):
     | { ok: true; tower: CoreTower }
     | { ok: false; reason: string }
+  sell(id: number): { ok: boolean; reason?: string }
   upgrade(id: number): { ok: boolean }
   chooseBranch(id: number, branch: 'alpha' | 'beta'): { ok: boolean }
   setTargetMode(id: number, mode: 'first' | 'last' | 'strongest' | 'weakest'): boolean
+  choosePatch(id: string): { ok: boolean; patch?: PatchDefinition; reason?: string }
+  getTowerStats(type: string, level: number, branch?: string | null): ReturnType<typeof towerStats>
+  costMultiplier(type: string, category: 'build' | 'upgrade'): number
+  getUpgradeCost(type: string, level: number): number | null
   emit(event: { type: string; [key: string]: unknown }): void
 }
 
@@ -858,6 +1026,8 @@ export interface RunConfig {
   mapId: string
   difficulty: 'analyst' | 'engineer' | 'architect'
   mode: 'campaign' | 'endless'
+  loadout: import('./runOptions').LoadoutId
+  incident: import('./runOptions').IncidentId
 }
 
 export function createGame(seed = 1, config?: Partial<RunConfig>): CoreGame {

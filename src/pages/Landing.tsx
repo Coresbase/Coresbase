@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import netwardLogo from '../assets/coresbase.png'
-import CoresbaseBackground from '../assets/Coresbase.png'
+import CoresbaseBackground from '../assets/Coresbasebg.png'
 import './Landing.css'
 /* ---------- small data blocks (edit these freely) ---------- */
 
@@ -353,6 +353,11 @@ export default function Landing() {
       <footer className="landing-footer">
         <span>Every wave. One core. Your call.</span>
         <Link className="text-link" to="/play">Continue to the game</Link>
+        <span>@
+          <a className="text-link" href="https://x.com/Coresbase" target="_blank" rel="noopener noreferrer">
+            <span aria-label="X profile">𝕏</span>
+          </a>
+        </span>
       </footer>
     </main>
   )
