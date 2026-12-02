@@ -5,6 +5,8 @@ import { getMap } from './maps'
 import { exportSave, loadSave, type SaveData } from './save'
 import { readLocalLeaderboard, recordEndlessScore } from './scoreboard'
 import { INCIDENT_BY_ID, LOADOUT_BY_ID } from './runOptions'
+import { CORE_SPRITE_URL, getEnemySpriteUrl, getLoadedSprite, getTowerSpriteUrl, onSpriteAssetLoaded, preloadGameSprites } from './uiAssets'
+import { drawAnimatedProjectile, drawCoreSpriteAnimated, drawDetailedEnemy, drawTowerSpriteAnimated } from './spriteAnimations'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
 export function mountGame(
@@ -12,6 +14,7 @@ export function mountGame(
   onSave?: (save: SaveData) => void,
   onResetSave?: () => void,
 ) {
+  preloadGameSprites();
   const lifecycle = new AbortController();
   const P = PerimeterCore;
   const $ = function (id) {
@@ -34,7 +37,7 @@ export function mountGame(
     worm: '#8ee05b', wormling: '#b5f08d', ddos: '#ffb65c', insider: '#ff85c8',
     rootkit: '#44b6ff', phishingkit: '#ffd166', herder: '#ff5d52', apt: '#d3a6ff'
   };
-  const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money };
+  const SHOT_COLOR = { firewall: C.def, antivirus: '#9ad0ff', sandbox: C.money, hunter: '#ff5d5d' };
   const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
   let config = initialSave
@@ -54,8 +57,13 @@ export function mountGame(
       };
   let g = initialSave ? loadSave(initialSave) : newGame(config);
   const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave), muted: false, shake: 0, coreFlash: 0 };
+  const reduceMotionQuery = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+  let animTime = 0;
   let particles = [];
   let leakMarks = [];
+  const upgradeFlashes = new Map();
   let cs = 40;
   let dpr = 1;
 
@@ -113,12 +121,26 @@ export function mountGame(
 
   /* ---------- toast ---------- */
   let toastTimer = 0;
-  function toast(msg, ms) {
+  const TOAST_LEVEL_LABEL = {
+    success: 'Success',
+    warning: 'Warning',
+    error: 'Error',
+    info: 'Notice',
+  };
+  function toast(msg, ms, level) {
     const el = $('toast');
-    el.textContent = msg;
+    const resolvedLevel = level && TOAST_LEVEL_LABEL[level] ? level : 'info';
+    el.dataset.level = resolvedLevel;
+    const levelEl = document.getElementById('toast-level');
+    const msgEl = document.getElementById('toast-msg');
+    if (levelEl) levelEl.textContent = TOAST_LEVEL_LABEL[resolvedLevel];
+    if (msgEl) msgEl.textContent = msg;
+    else el.textContent = msg;
+    el.classList.remove('show');
+    void el.offsetWidth;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || 1700);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || 2100);
   }
 
   /* ---------- sizing ---------- */
@@ -154,9 +176,37 @@ export function mountGame(
     c.restore();
   }
 
-  function drawTower(c, type, x, y, level, angle, flash, recoil) {
+  function drawContainedSprite(c, img, cx, cy, boxSize) {
+    const nw = img.naturalWidth || 1;
+    const nh = img.naturalHeight || 1;
+    const scale = Math.min(boxSize / nw, boxSize / nh);
+    const w = nw * scale;
+    const h = nh * scale;
+    c.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+  }
+
+  function drawTower(c, type, x, y, level, angle, flash, recoil, opts) {
+    const o = opts || {};
+    const renderedSprite = drawTowerSpriteAnimated(c, {
+      type: type,
+      x: x,
+      y: y,
+      level: level || 1,
+      angle: angle || 0,
+      flash: flash || 0,
+      recoil: recoil || 0,
+      disabled: o.disabled || 0,
+      branch: o.branch || null,
+      selected: Boolean(o.selected),
+      upgradeFlash: o.upgradeFlash || 0,
+      timeSec: o.timeSec || 0,
+      colors: { def: C.def, money: C.money, core: C.core, threat: C.threat },
+    });
+    if (renderedSprite) return;
+
     c.save();
     c.translate(x, y);
+
     c.fillStyle = '#10223a';
     c.strokeStyle = C.def;
     c.lineWidth = 0.05;
@@ -240,92 +290,9 @@ export function mountGame(
     c.restore();
   }
 
-  function drawEnemy(c, e) {
+  function drawEnemy(c, e, timeSec) {
     const col = ENEMY_COLOR[e.type];
-    const ghost = e.stealth && !e.revealed;
-    c.save();
-    c.translate(e.x, e.y);
-    c.globalAlpha = ghost ? 0.13 : 1;
-    c.fillStyle = e.hitFlash > 0 ? '#ffffff' : col;
-    c.strokeStyle = col;
-    c.lineWidth = 0.05;
-    c.lineJoin = 'round';
-    if (e.type === 'phish') {
-      c.beginPath(); c.moveTo(0, -0.22); c.lineTo(0.2, 0.16); c.lineTo(-0.2, 0.16); c.closePath(); c.fill();
-    } else if (e.type === 'botnet') {
-      c.beginPath(); c.arc(0, 0, 0.13, 0, Math.PI * 2); c.fill();
-    } else if (e.type === 'ddos') {
-      c.beginPath();
-      c.arc(0, 0, 0.12, 0, Math.PI * 2);
-      c.arc(-0.12, 0.08, 0.07, 0, Math.PI * 2);
-      c.arc(0.12, -0.08, 0.07, 0, Math.PI * 2);
-      c.fill();
-    } else if (e.type === 'worm' || e.type === 'wormling') {
-      c.beginPath();
-      c.moveTo(-0.24, 0);
-      c.bezierCurveTo(-0.12, -0.24, 0.12, 0.24, 0.24, 0);
-      c.lineWidth = e.type === 'worm' ? 0.12 : 0.07;
-      c.stroke();
-    } else if (e.type === 'insider') {
-      rr(c, -0.18, -0.18, 0.36, 0.36, 0.07); c.fill();
-      c.fillStyle = C.bg; c.fillRect(-0.04, -0.10, 0.08, 0.20);
-    } else if (e.type === 'rootkit') {
-      c.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = Math.PI * 2 * i / 8;
-        c.lineTo(Math.cos(a) * 0.24, Math.sin(a) * 0.24);
-      }
-      c.closePath(); c.stroke();
-    } else if (e.type === 'phishingkit') {
-      rr(c, -0.20, -0.16, 0.40, 0.32, 0.05); c.fill();
-      c.strokeStyle = C.bg;
-      c.beginPath(); c.moveTo(-0.12, 0); c.lineTo(0, 0.10); c.lineTo(0.12, 0); c.stroke();
-    } else if (e.type === 'malware') {
-      c.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = Math.PI / 3 * i + Math.PI / 6;
-        c.lineTo(Math.cos(a) * 0.25, Math.sin(a) * 0.25);
-      }
-      c.closePath(); c.fill();
-      c.fillStyle = C.bg;
-      c.beginPath(); c.arc(0, 0, 0.07, 0, Math.PI * 2); c.fill();
-    } else if (e.type === 'zeroday') {
-      c.beginPath(); c.moveTo(0, -0.24); c.lineTo(0.2, 0); c.lineTo(0, 0.24); c.lineTo(-0.2, 0); c.closePath();
-      if (e.revealed) {
-        c.fill();
-        c.strokeStyle = '#ffffff'; c.setLineDash([0.06, 0.05]); c.stroke(); c.setLineDash([]);
-      } else {
-        c.fill();
-      }
-    } else if (e.type === 'herder') {
-      c.beginPath();
-      c.moveTo(0, -0.3); c.lineTo(0.28, 0); c.lineTo(0, 0.3); c.lineTo(-0.28, 0); c.closePath();
-      c.fill();
-      c.strokeStyle = '#fff0d4'; c.lineWidth = 0.045; c.stroke();
-    } else if (e.type === 'apt') {
-      c.beginPath();
-      c.arc(0, 0, 0.27, 0, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = '#f0dfff'; c.lineWidth = 0.045; c.stroke();
-      c.fillStyle = C.bg; c.fillRect(-0.045, -0.045, 0.09, 0.09);
-    } else if (e.type === 'ransomware') {
-      rr(c, -0.3, -0.3, 0.6, 0.6, 0.08); c.fill();
-      c.strokeStyle = C.bg; c.lineWidth = 0.06;
-      c.beginPath(); c.arc(0, -0.04, 0.1, Math.PI, 0); c.stroke();
-      c.fillStyle = C.bg; c.fillRect(-0.13, -0.04, 0.26, 0.18);
-    }
-    c.restore();
-    if (!ghost && e.hp < e.maxHp) {
-      const boss = e.type === 'ransomware' || e.type === 'herder' || e.type === 'apt';
-      const w = boss ? 0.7 : 0.46;
-      const top = boss ? -0.42 : -0.34;
-      c.fillStyle = '#000000';
-      c.globalAlpha = 0.55;
-      c.fillRect(e.x - w / 2, e.y + top, w, 0.07);
-      c.globalAlpha = 1;
-      c.fillStyle = col;
-      c.fillRect(e.x - w / 2, e.y + top, w * Math.max(0, e.hp / e.maxHp), 0.07);
-    }
+    drawDetailedEnemy(c, e, timeSec || 0, col, C.bg);
   }
 
   /* ---------- particles ---------- */
@@ -337,6 +304,7 @@ export function mountGame(
     }
   }
   function ring(x, y, r, col) { particles.push({ k: 'ring', x: x, y: y, r: r, life: 0.35, max: 0.35, col: col }); }
+  function beam(x, y, col) { particles.push({ k: 'beam', x: x, y: y, life: 0.55, max: 0.55, col: col }); }
   function floater(x, y, text, col) { particles.push({ k: 'txt', x: x, y: y, life: 0.8, max: 0.8, text: text, col: col }); }
   function tickParticles(dt) {
     const out = [];
@@ -344,11 +312,18 @@ export function mountGame(
       const p = particles[i];
       p.life -= dt;
       if (p.life <= 0) continue;
-      if (p.k === 'dot') { p.x += p.vx * dt; p.y += p.vy * dt; }
+      if (p.k === 'dot' || p.k === 'spark') { p.x += p.vx * dt; p.y += p.vy * dt; }
       if (p.k === 'txt') p.y -= 0.6 * dt;
       out.push(p);
     }
     particles = out;
+    if (upgradeFlashes.size) {
+      upgradeFlashes.forEach(function (rem, id) {
+        const next = rem - dt;
+        if (next <= 0) upgradeFlashes.delete(id);
+        else upgradeFlashes.set(id, next);
+      });
+    }
     ui.shake = Math.max(0, ui.shake - dt);
     ui.coreFlash = Math.max(0, ui.coreFlash - dt);
   }
@@ -432,13 +407,28 @@ export function mountGame(
     // core
     const cc = g.map.coreCell;
     const flash = ui.coreFlash > 0;
-    c.fillStyle = flash ? '#3a1620' : '#171436';
-    c.strokeStyle = flash ? C.threat : C.core;
-    c.lineWidth = 0.06;
-    rr(c, cc[0] + 0.07, cc[1] + 0.07, 0.86, 0.86, 0.12);
-    c.fill();
-    c.stroke();
-    label(c, 'CORE', cc[0] + 0.5, cc[1] + 0.5, 0.2, flash ? C.threat : C.core, 'center');
+    const coreImg = getLoadedSprite(CORE_SPRITE_URL);
+    const activeTime = reduceMotionQuery && reduceMotionQuery.matches ? 0 : animTime;
+    if (coreImg) {
+      drawCoreSpriteAnimated(c, {
+        img: coreImg,
+        cx: cc[0] + 0.5,
+        cy: cc[1] + 0.5,
+        timeSec: activeTime,
+        coreFlash: ui.coreFlash,
+        integrityRatio: g.integrity / P.START_INTEGRITY,
+        colors: { core: C.core, def: C.def, threat: C.threat, money: C.money },
+      });
+      label(c, 'CORE', cc[0] + 0.5, cc[1] + 0.92, 0.13, flash ? C.threat : C.core, 'center');
+    } else {
+      c.fillStyle = flash ? 'rgba(84, 20, 32, 0.85)' : 'rgba(18, 20, 48, 0.78)';
+      c.strokeStyle = flash ? C.threat : C.core;
+      c.lineWidth = 0.05;
+      rr(c, cc[0] + 0.05, cc[1] + 0.05, 0.9, 0.9, 0.14);
+      c.fill();
+      c.stroke();
+      label(c, 'CORE', cc[0] + 0.5, cc[1] + 0.5, 0.2, flash ? C.threat : C.core, 'center');
+    }
     for (let i = 0; i < leakMarks.length; i++) {
       const mark = leakMarks[i];
       c.save();
@@ -464,6 +454,11 @@ export function mountGame(
       c.globalAlpha = 0.22;
       c.fillStyle = chk.ok ? C.def : C.threat;
       c.fillRect(hv.c, hv.r, 1, 1);
+      c.globalAlpha = chk.ok ? 0.68 : 0.34;
+      const previewImg = getLoadedSprite(getTowerSpriteUrl(ui.sel, 1));
+      if (previewImg) {
+        drawContainedSprite(c, previewImg, hv.c + 0.5, hv.r + 0.5, 0.82);
+      }
       c.globalAlpha = 1;
       ring2(c, hv.c + 0.5, hv.r + 0.5, g.getTowerStats(ui.sel, 1).range, chk.ok ? C.def : C.threat);
     } else if (hv && !ui.selTower) {
@@ -481,24 +476,29 @@ export function mountGame(
 
     for (i = 0; i < g.towers.length; i++) {
       tw = g.towers[i];
-      drawTower(c, tw.type, tw.x, tw.y, tw.level, tw.angle, tw.flash, tw.recoil);
+      drawTower(c, tw.type, tw.x, tw.y, tw.level, tw.angle, tw.flash, tw.recoil, {
+        disabled: tw.disabled,
+        branch: tw.branch,
+        selected: ui.selTower === tw.id,
+        upgradeFlash: upgradeFlashes.get(tw.id) || 0,
+        timeSec: activeTime,
+      });
     }
     for (i = 0; i < g.enemies.length; i++) {
       e = g.enemies[i];
       if (!(e.stealth && !e.revealed)) continue;
-      drawEnemy(c, e);
+      drawEnemy(c, e, activeTime);
     }
     for (i = 0; i < g.enemies.length; i++) {
       e = g.enemies[i];
       if (e.stealth && !e.revealed) continue;
-      drawEnemy(c, e);
+      drawEnemy(c, e, activeTime);
     }
     for (i = 0; i < g.projectiles.length; i++) {
       const pr = g.projectiles[i];
-      c.fillStyle = SHOT_COLOR[pr.kind] || '#ffffff';
-      c.beginPath();
-      c.arc(pr.x, pr.y, pr.splash ? 0.09 : 0.06, 0, Math.PI * 2);
-      c.fill();
+      const baseDmg = P.DEFS[pr.kind] && P.DEFS[pr.kind].damage;
+      const powerScale = baseDmg ? pr.damage / baseDmg : 1;
+      drawAnimatedProjectile(c, { ...pr, powerScale: powerScale }, activeTime, SHOT_COLOR[pr.kind] || '#ffffff');
     }
     for (i = 0; i < particles.length; i++) {
       const p = particles[i];
@@ -513,6 +513,17 @@ export function mountGame(
         c.beginPath();
         c.arc(p.x, p.y, p.r * (0.3 + grow * 0.7), 0, Math.PI * 2);
         c.stroke();
+      } else if (p.k === 'beam') {
+        const grow = 1 - p.life / p.max;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        const grad = c.createLinearGradient(p.x, p.y + 0.35, p.x, p.y - 0.85 - grow * 0.55);
+        grad.addColorStop(0, p.col);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = grad;
+        const bw = 0.42 * (1 - grow * 0.65);
+        c.fillRect(p.x - bw / 2, p.y - 0.85 - grow * 0.55, bw, 1.2 + grow * 0.55);
+        c.restore();
       } else if (p.k === 'spark') {
         c.strokeStyle = p.col;
         c.lineWidth = 0.035;
@@ -561,8 +572,21 @@ export function mountGame(
       c.setTransform(s * d, 0, 0, s * d, 0, 0);
       const kind = cn.getAttribute('data-kind').split(':');
       if (kind[0] === 'def') drawTower(c, kind[1], 0.5, 0.5, 0, 0, 0);
-      else drawEnemy(c, { type: kind[1], x: 0.5, y: 0.5, hp: 1, maxHp: 1, hitFlash: 0, stealth: false, revealed: true });
+      else drawEnemy(c, { type: kind[1], x: 0.5, y: 0.5, hp: 1, maxHp: 1, hitFlash: 0, stealth: false, revealed: true }, 0);
     }
+  }
+
+  function emitPanelSync(tab) {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('coresbase:panel-state', {
+      detail: {
+        tab: tab,
+        selectedTower: Boolean(ui.selTower),
+        buildingDef: Boolean(ui.sel),
+        patchCount: g.patchIds.length,
+        waveNum: g.state === 'wave' ? g.wave : g.wave + 1,
+      }
+    }));
   }
 
   /* ---------- shop ---------- */
@@ -570,9 +594,17 @@ export function mountGame(
     let html = '';
     P.DEF_ORDER.forEach(function (k) {
       const d = P.DEFS[k];
+      const spriteUrl = getTowerSpriteUrl(k, 1);
       html += '<button type="button" class="def" data-def="' + k + '" title="' + d.name + ' (key ' + d.hotkey + ')">' +
-        '<canvas class="gl" data-kind="def:' + k + '" data-s="40"></canvas>' +
-        '<span>' + d.name + '</span><kbd>' + d.hotkey + '</kbd><span class="cost" data-cost-for="' + k + '">$' + d.cost + '</span></button>';
+        (spriteUrl
+          ? '<img class="def-sprite" src="' + spriteUrl + '" alt="" decoding="async" />'
+          : '<canvas class="gl" data-kind="def:' + k + '" data-s="28"></canvas>') +
+        '<div class="def-info">' +
+        '<span class="def-name">' + d.name + '</span>' +
+        '<div class="def-sub">' +
+        '<span class="cost" data-cost-for="' + k + '">$' + d.cost + '</span>' +
+        '<kbd>' + d.hotkey + '</kbd>' +
+        '</div></div></button>';
     });
     $('shop').innerHTML = html;
     paintIcons($('shop'));
@@ -582,13 +614,21 @@ export function mountGame(
     let html = '<h2>Defenses</h2>';
     P.DEF_ORDER.forEach(function (key) {
       const item = P.DEFS[key];
-      html += '<article class="glossary-entry"><canvas class="gl" data-kind="def:' + key + '" data-s="34"></canvas>' +
+      const spriteUrl = getTowerSpriteUrl(key, 1);
+      html += '<article class="glossary-entry">' +
+        (spriteUrl
+          ? '<img class="glossary-sprite" src="' + spriteUrl + '" alt="" decoding="async" />'
+          : '<canvas class="gl" data-kind="def:' + key + '" data-s="34"></canvas>') +
         '<div><b>' + item.name + '</b><p>' + (item.fact || item.blurb) + '</p></div></article>';
     });
     html += '<h2>Threats</h2>';
     Object.keys(P.ENEMIES).forEach(function (key) {
       const item = P.ENEMIES[key];
-      html += '<article class="glossary-entry"><canvas class="gl" data-kind="foe:' + key + '" data-s="34"></canvas>' +
+      const enemySpriteUrl = getEnemySpriteUrl(key);
+      html += '<article class="glossary-entry">' +
+        (enemySpriteUrl
+          ? '<img class="glossary-sprite" src="' + enemySpriteUrl + '" alt="" decoding="async" />'
+          : '<canvas class="gl" data-kind="foe:' + key + '" data-s="34"></canvas>') +
         '<div><b>' + item.name + '</b><p>' + (item.fact || item.note) + '</p></div></article>';
     });
     $('glossary').innerHTML = html;
@@ -653,21 +693,31 @@ export function mountGame(
     if (tw) {
       const d = P.DEFS[tw.type];
       const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
-      html = '<h2>Selected</h2><div class="insp-name"><span>' + d.name + '</span><span class="lv">LEVEL ' + tw.level + '/' + P.MAX_LEVEL + '</span></div>' +
+      const spriteUrl = getTowerSpriteUrl(tw.type, tw.level);
+      const branchCls = tw.branch ? ' branch-' + tw.branch : '';
+      html = '<div class="box-header"><h2>Selected</h2><span class="lv lv-tier-' + tw.level + branchCls + '">Level ' + tw.level + '/' + P.MAX_LEVEL + (tw.branch ? ' · ' + (tw.branch === 'alpha' ? 'α' : 'β') : '') + '</span></div>' +
+        '<div class="insp-name">' +
+        (spriteUrl ? '<span class="insp-sprite-frame tier-' + tw.level + branchCls + '"><img class="insp-sprite" src="' + spriteUrl + '" alt="" decoding="async" /></span>' : '') +
+        '<span>' + d.name + '</span></div>' +
         '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true, tw.branch) +
         (g.getTowerStats(tw.type, tw.level, tw.branch).damage ? targetModeControl(tw) : '') +
         branchControl(tw) +
-        '<div class="row2"><button type="button" class="btn" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
+        '<div class="row2"><button type="button" class="btn upgrade" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
     } else if (ui.sel) {
       const def = P.DEFS[ui.sel];
-      html = '<h2>Building</h2><div class="insp-name"><span>' + def.name + '</span><span class="lv">$' + def.cost + '</span></div>' +
+      const spriteUrl = getTowerSpriteUrl(ui.sel, 1);
+      html = '<div class="box-header"><h2>Building</h2><span class="lv">$' + def.cost + '</span></div>' +
+        '<div class="insp-name">' +
+        (spriteUrl ? '<img class="insp-sprite" src="' + spriteUrl + '" alt="" decoding="async" />' : '') +
+        '<span>' + def.name + '</span></div>' +
         '<p class="insp-blurb">' + def.blurb + '</p>' + statsRows(ui.sel, 1, false) +
-        '<p class="hint">Click a free cell beside the lane. Esc to cancel.</p>';
+        '<p class="hint">Click an open cell beside the lane. Esc to cancel.</p>';
     } else {
-      html = '<h2>Inspector</h2><p class="hint">Pick a defense, then click a cell beside the lane. Click a built defense to upgrade or sell it. Selling returns 60% of what you spent.</p>';
+      html = '<div class="box-header"><h2>Inspector</h2></div><p class="hint">Pick a defense in the Defenses tab, then click a cell beside the lane. Click a placed defense to upgrade or sell (60% refund).</p>';
     }
     el.innerHTML = html;
+    emitPanelSync();
   }
 
   /* ---------- next-wave panel ---------- */
@@ -689,18 +739,31 @@ export function mountGame(
     let html = '';
     list.forEach(function (it) {
       const d = P.ENEMIES[it.type];
+      const enemySpriteUrl = getEnemySpriteUrl(it.type);
       const note = d.stealth && g.config.loadout === 'soc-analyst'
         ? 'SOC Analyst reveals it within half of any defense’s range.'
         : d.note;
-      html += '<div class="foe"><canvas class="gl" data-kind="foe:' + it.type + '" data-s="34"></canvas><div><b>' + d.name +
-        '<span>×' + it.count + '</span>' + (d.stealth ? '<span class="tag">stealth</span>' : '') + (d.boss ? '<span class="tag">boss</span>' : '') +
-        '</b><small>' + note + '</small></div></div>';
+      html += '<div class="foe">' +
+        (enemySpriteUrl
+          ? '<img class="foe-sprite" src="' + enemySpriteUrl + '" alt="" decoding="async" />'
+          : '<canvas class="gl" data-kind="foe:' + it.type + '" data-s="30"></canvas>') +
+        '<div class="foe-info"><div class="foe-head"><b>' + d.name +
+        '</b><span class="foe-count">×' + it.count + '</span>' + (d.stealth ? '<span class="tag">· Stealth</span>' : '') + (d.boss ? '<span class="tag boss">· Boss</span>' : '') +
+        '</div><small>' + note + '</small></div></div>';
     });
     $('foes').innerHTML = html || '<p class="hint">No more waves.</p>';
     paintIcons($('foes'));
+    emitPanelSync();
   }
 
   /* ---------- HUD ---------- */
+  function setBtnText(id, text) {
+    const el = $(id);
+    const labelEl = el.querySelector('.btn-label');
+    if (labelEl) labelEl.textContent = text;
+    else el.textContent = text;
+  }
+
   let hudSig = '';
   function syncHud() {
     const sig = [g.integrity, g.money, g.wave, g.state, g.config.mapId, g.config.difficulty, g.config.mode, g.patchIds.join(','), ui.sel, ui.paused, ui.speed, ui.muted, ui.started].join('|');
@@ -723,23 +786,27 @@ export function mountGame(
     callEarly.hidden = g.state !== 'wave' || g.wave >= g.waveLimit;
     if (!callEarly.hidden) {
       const nextWave = g.wave + 1;
-      callEarly.textContent = 'Call wave ' + nextWave + ' early · +$' + P.earlyWaveBonus(nextWave);
+      setBtnText('btn-call-early', 'Call wave ' + nextWave + ' (+$' + P.earlyWaveBonus(nextWave) + ')');
     }
     const b = $('btn-wave');
     if (g.state === 'build') {
       b.disabled = !ui.started;
-      b.textContent = g.config.mode === 'campaign' && g.wave + 1 >= g.waveLimit
+      setBtnText('btn-wave', g.config.mode === 'campaign' && g.wave + 1 >= g.waveLimit
         ? 'Start final wave'
-        : 'Start wave ' + (g.wave + 1);
+        : 'Start wave ' + (g.wave + 1));
     } else {
       b.disabled = true;
-      b.textContent = g.state === 'wave'
+      setBtnText('btn-wave', g.state === 'wave'
         ? 'Wave ' + g.wave + ' running'
-        : g.state === 'patch' ? 'Choose a Patch' : 'Shift over';
+        : g.state === 'patch' ? 'Choose a Patch' : 'Shift over');
     }
-    $('btn-speed').textContent = ui.speed + '×';
-    $('btn-pause').textContent = ui.paused ? 'Resume' : 'Pause';
-    $('btn-mute').textContent = ui.muted ? 'Sound off' : 'Sound on';
+    setBtnText('btn-speed', ui.speed + '×');
+    const pauseBtn = $('btn-pause');
+    pauseBtn.dataset.paused = ui.paused ? 'true' : 'false';
+    setBtnText('btn-pause', ui.paused ? 'Resume' : 'Pause');
+    const muteBtn = $('btn-mute');
+    muteBtn.dataset.muted = ui.muted ? 'true' : 'false';
+    setBtnText('btn-mute', ui.muted ? 'Sound off' : 'Sound on');
     const defs = document.querySelectorAll('.def');
     for (let i = 0; i < defs.length; i++) {
       const k = defs[i].getAttribute('data-def');
@@ -760,10 +827,14 @@ export function mountGame(
       ? g.patchIds.map(function (id) {
         const patch = P.PATCHES.find((item) => item.id === id);
         return patch
-          ? '<div class="active-patch"><b>' + patch.name + '</b><span>' + patch.decision + '</span></div>'
+          ? '<div class="active-patch rarity-' + patch.rarity + '">' +
+              '<div class="active-patch-head"><b>' + patch.name + '</b><span class="active-patch-tier">' + patch.rarity + '</span></div>' +
+              '<span>' + patch.decision + '</span>' +
+            '</div>'
           : '';
       }).join('')
       : '<p class="hint">No Patches selected yet.</p>';
+    emitPanelSync();
   }
 
   function showPatchOffer() {
@@ -771,11 +842,20 @@ export function mountGame(
     choices.innerHTML = g.patchOffer.map(function (id) {
       const patch = P.PATCHES.find((item) => item.id === id);
       if (!patch) return '';
-      return '<button type="button" class="patch-choice" data-patch="' + patch.id + '">' +
-        '<span class="patch-rarity">' + patch.rarity + ' Patch</span>' +
-        '<strong>' + patch.name + '</strong>' +
-        '<p>' + patch.description + '</p>' +
-        '<p class="patch-decision">' + patch.decision + '</p>' +
+      const rarityLabel = patch.rarity === 'epic'
+        ? 'Epic Patch'
+        : patch.rarity === 'rare'
+          ? 'Rare Patch'
+          : 'Common Patch';
+      return '<button type="button" class="patch-choice rarity-' + patch.rarity + '" data-patch="' + patch.id + '">' +
+        '<div class="patch-choice-inner">' +
+          '<div class="patch-choice-head">' +
+            '<span class="patch-rarity">' + rarityLabel + '</span>' +
+            '<strong class="patch-name">' + patch.name + '</strong>' +
+          '</div>' +
+          '<p class="patch-desc">' + patch.description + '</p>' +
+          '<p class="patch-decision">' + patch.decision + '</p>' +
+        '</div>' +
         '</button>';
     }).join('');
     $('patch-overlay').hidden = g.patchOffer.length === 0;
@@ -810,7 +890,7 @@ export function mountGame(
         extraStats = '<dt>Run score</dt><dd>' + (g.wave * 100 + g.stats.kills * 10 + g.integrity * 25) +
           '</dd><dt>Local best</dt><dd>' + score.score + ' · wave ' + score.wave + '</dd>';
       } catch {
-        toast('Endless score could not be saved locally.');
+        toast('Endless score could not be saved locally.', 2200, 'error');
       }
     }
     $('outro-lede').textContent = g.config.mode === 'endless'
@@ -857,44 +937,68 @@ export function mountGame(
         case 'leak':
           leakMarks.push({ kind: e.kind, wave: e.wave, x: e.x, y: e.y });
           ui.shake = 0.3; ui.coreFlash = 0.5;
-          toast(P.ENEMIES[e.kind].name + ' reached the core (−' + e.amount + ')');
+          toast(P.ENEMIES[e.kind].name + ' reached the core (−' + e.amount + ')', 2200, 'error');
           beep(110, 0.3, 'sawtooth', 0.08, 50);
           break;
         case 'place': ring(e.x, e.y, 0.6, C.def); beep(440, 0.08, 'triangle', 0.05, 660); break;
-        case 'upgrade': ring(e.x, e.y, 0.7, C.money); burst(e.x, e.y, C.money, 10, 2); beep(660, 0.12, 'triangle', 0.05, 990); break;
+        case 'upgrade': {
+          const upTower = g.towerAt(Math.floor(e.x), Math.floor(e.y));
+          if (upTower) upgradeFlashes.set(upTower.id, 0.85);
+          const tierColor = upTower && upTower.level >= 3 ? C.money : C.def;
+          beam(e.x, e.y, tierColor);
+          ring(e.x, e.y, 0.95, C.money);
+          ring(e.x, e.y, 0.55, C.def);
+          burst(e.x, e.y, C.money, 14, 2.4);
+          sparkBurst(e.x, e.y, '#ffffff', 10, 2.8);
+          floater(e.x, e.y - 0.32, upTower ? 'LVL ' + upTower.level : 'UPGRADE', C.money);
+          beep(660, 0.14, 'triangle', 0.06, 990);
+          break;
+        }
+        case 'branch': {
+          const brTower = g.towerAt(Math.floor(e.x), Math.floor(e.y));
+          if (brTower) upgradeFlashes.set(brTower.id, 0.95);
+          const brCol = e.branch === 'alpha' ? C.def : C.core;
+          beam(e.x, e.y, brCol);
+          ring(e.x, e.y, 1.1, brCol);
+          burst(e.x, e.y, brCol, 18, 2.6);
+          sparkBurst(e.x, e.y, C.money, 12, 3.0);
+          floater(e.x, e.y - 0.34, e.branch === 'alpha' ? 'α SPEC' : 'β SPEC', brCol);
+          beep(784, 0.18, 'triangle', 0.06, 1175);
+          break;
+        }
         case 'sell': beep(300, 0.1, 'triangle', 0.04, 200); break;
         case 'wave':
-          toast('Wave ' + e.wave + ' incoming');
+          toast('Wave ' + e.wave + ' incoming', 1800, 'warning');
           showWaveBanner('Wave ' + e.wave + ' incoming');
           beep(220, 0.25, 'sawtooth', 0.05, 330);
           break;
         case 'early-wave':
-          toast('Wave ' + e.wave + ' called early · +$' + e.bonus);
+          toast('Wave ' + e.wave + ' called early · +$' + e.bonus, 2000, 'warning');
           showWaveBanner('Wave ' + e.wave + ' called early');
           beep(260, 0.3, 'sawtooth', 0.06, 440);
           break;
         case 'clear':
           waveCleared = true;
-          toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200);
+          toast('Wave ' + e.wave + ' cleared · +$' + e.bonus, 2200, 'success');
           beep(523, 0.14, 'triangle', 0.05, 784);
           break;
         case 'patch-offer':
           showPatchOffer();
           break;
         case 'patch-selected':
-          toast(e.name + ' Patch selected');
+          toast(e.name + ' Patch selected', 2000, 'success');
           break;
         case 'divert':
-          toast('Threat diverted toward a Honeypot');
+          toast('Threat diverted toward a Honeypot', 1800, 'warning');
           break;
         case 'summon':
-          toast('Botnet Herder released a swarm');
+          toast('Botnet Herder released a swarm', 1900, 'warning');
           break;
         case 'adapt':
-          toast('APT adapted to ' + P.DEFS[e.kind].name);
+          toast('APT adapted to ' + P.DEFS[e.kind].name, 2100, 'warning');
           break;
         case 'unlocked':
-          toast(e.label + ' opened after wave ' + g.wave);
+          toast(e.label + ' opened after wave ' + g.wave, 2300, 'success');
           break;
         case 'won': showOutro(true); break;
         case 'lost': showOutro(false); break;
@@ -904,7 +1008,7 @@ export function mountGame(
       try {
         onSave(exportSave(g));
       } catch {
-        toast('Progress could not be saved in this browser.');
+        toast('Progress could not be saved in this browser.', 2200, 'error');
       }
     }
   }
@@ -951,6 +1055,7 @@ export function mountGame(
     g = newGame(config);
     particles = [];
     leakMarks = [];
+    upgradeFlashes.clear();
     inspSig = '';
     foeSig = '';
     hudSig = '';
@@ -973,12 +1078,13 @@ export function mountGame(
   function upgradeSel() {
     if (!ui.selTower) return;
     const r = g.upgrade(ui.selTower);
-    if (!r.ok && r.reason === 'money') toast(REASONS.money);
+    if (!r.ok && r.reason === 'money') toast(REASONS.money, 1800, 'error');
   }
   function sellSel() {
     if (!ui.selTower) return;
     g.sell(ui.selTower);
     ui.selTower = null;
+    emitPanelSync('defenses');
   }
   function togglePause() { if (ui.started && g.state !== 'won' && g.state !== 'lost') ui.paused = !ui.paused; }
   function cycleSpeed() { ui.speed = ui.speed === 1 ? 2 : ui.speed === 2 ? 3 : 1; }
@@ -988,12 +1094,13 @@ export function mountGame(
       try {
         onResetSave();
       } catch {
-        toast('The previous save could not be cleared.');
+        toast('The previous save could not be cleared.', 2200, 'error');
       }
     }
     g = newGame(config);
     particles = [];
     leakMarks = [];
+    upgradeFlashes.clear();
     ui.sel = null; ui.selTower = null; ui.paused = false; ui.shake = 0; ui.coreFlash = 0;
     inspSig = ''; foeSig = ''; hudSig = '';
     $('outro').hidden = true;
@@ -1021,13 +1128,15 @@ export function mountGame(
       if (existing) {
         ui.sel = null;
         ui.selTower = existing.id;
+        emitPanelSync('inspector');
       } else {
         const res = g.place(ui.sel, cell.c, cell.r);
-        if (!res.ok) toast(REASONS[res.reason] || 'Cannot build here.');
+        if (!res.ok) toast(REASONS[res.reason] || 'Cannot build here.', 1800, 'error');
       }
     } else {
       const tw = g.towerAt(cell.c, cell.r);
       ui.selTower = tw ? tw.id : null;
+      if (tw) emitPanelSync('inspector');
     }
   }, { signal: lifecycle.signal });
 
@@ -1040,7 +1149,7 @@ export function mountGame(
     if (!button) return;
     const result = g.choosePatch(button.getAttribute('data-patch'));
     if (!result.ok) {
-      toast('That Patch is no longer available.');
+      toast('That Patch is no longer available.', 1900, 'error');
       return;
     }
     $('patch-overlay').hidden = true;
@@ -1051,7 +1160,7 @@ export function mountGame(
       try {
         onSave(exportSave(g));
       } catch {
-        toast('Progress could not be saved in this browser.');
+        toast('Progress could not be saved in this browser.', 2200, 'error');
       }
     }
   }, { signal: lifecycle.signal });
@@ -1105,7 +1214,7 @@ export function mountGame(
     if (!ui.started) return;
     const k = ev.key;
     const idx = '123456789'.indexOf(k);
-    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); return; }
+    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); emitPanelSync('defenses'); return; }
     switch (k) {
       case 'Escape': cancel(); break;
       case ' ': ev.preventDefault(); startWave(); break;
@@ -1125,6 +1234,9 @@ export function mountGame(
     const dt = Math.min(0.05, (ts - last) / 1000 || 0);
     last = ts;
     const live = ui.started && !ui.paused && g.state !== 'won' && g.state !== 'lost';
+    if (!ui.paused) {
+      animTime += dt * (g.state === 'wave' ? ui.speed : 1);
+    }
     if (live) {
       let rem = dt * ui.speed;
       while (rem > 0) {
@@ -1136,7 +1248,7 @@ export function mountGame(
       tickParticles(dt);
     }
     processEvents();
-    render(ts);
+    render(animTime * 1000);
     syncHud();
     syncInspector();
     syncFoes();
@@ -1170,10 +1282,15 @@ export function mountGame(
   window.addEventListener('resize', resize, { signal: lifecycle.signal });
   const resizeObserver = window.ResizeObserver ? new ResizeObserver(resize) : null;
   if (resizeObserver) resizeObserver.observe($('boardwrap'));
+  const unsubscribeSpriteLoad = onSpriteAssetLoaded(function () {
+    paintIcons($('foes'));
+    paintIcons($('glossary'));
+  });
   animationFrame = requestAnimationFrame(frame);
 
   return function () {
     lifecycle.abort();
+    unsubscribeSpriteLoad();
     cancelAnimationFrame(animationFrame);
     clearTimeout(toastTimer);
     if (resizeObserver) resizeObserver.disconnect();
