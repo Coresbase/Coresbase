@@ -7,12 +7,16 @@ import { readLocalLeaderboard, recordEndlessScore } from './scoreboard'
 import { INCIDENT_BY_ID, LOADOUT_BY_ID } from './runOptions'
 import { CORE_SPRITE_URL, getEnemySpriteUrl, getLoadedSprite, getTowerSpriteUrl, onSpriteAssetLoaded, preloadGameSprites } from './uiAssets'
 import { drawAnimatedProjectile, drawCoreSpriteAnimated, drawDetailedEnemy, drawTowerSpriteAnimated } from './spriteAnimations'
+import type { CompletedRun, CertificationUnlockId } from './certification'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
 export function mountGame(
   initialSave: SaveData | null = null,
   onSave?: (save: SaveData) => void,
   onResetSave?: () => void,
+  onRunComplete?: (run: CompletedRun) => number,
+  onRunStarted?: () => void,
+  unlockedContentIds: CertificationUnlockId[] = [],
 ) {
   preloadGameSprites();
   const lifecycle = new AbortController();
@@ -47,6 +51,7 @@ export function mountGame(
         mode: initialSave.mode,
         loadout: initialSave.loadout,
         incident: initialSave.incident,
+        unlockedContentIds: initialSave.unlockedContentIds,
       }
     : {
         mapId: P.DEFAULT_MAP_ID,
@@ -54,6 +59,7 @@ export function mountGame(
         mode: 'campaign',
         loadout: 'blue-team-lead',
         incident: 'none',
+        unlockedContentIds,
       };
   let g = initialSave ? loadSave(initialSave) : newGame(config);
   const ui = { sel: null, selTower: null, hover: null, paused: false, speed: 1, started: Boolean(initialSave), muted: false, shake: 0, coreFlash: 0 };
@@ -145,6 +151,7 @@ export function mountGame(
 
   /* ---------- sizing ---------- */
   function resize() {
+    if (lifecycle.signal.aborted) return;
     const w = $('boardwrap').clientWidth;
     if (!w) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -265,6 +272,9 @@ export function mountGame(
       c.moveTo(-0.26, 0.18); c.lineTo(-0.26, -0.18); c.lineTo(0.18, 0); c.closePath();
       c.moveTo(0.18, 0); c.lineTo(0.34, 0);
       c.stroke();
+    } else if (type === 'forensics') {
+      c.beginPath(); c.arc(-0.04, -0.04, 0.19, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(0.1, 0.1); c.lineTo(0.28, 0.28); c.stroke();
     }
     if (type === 'firewall' || type === 'antivirus' || type === 'sandbox' || type === 'hunter') {
       c.save();
@@ -595,6 +605,7 @@ export function mountGame(
     P.DEF_ORDER.forEach(function (k) {
       const d = P.DEFS[k];
       const spriteUrl = getTowerSpriteUrl(k, 1);
+      if (d.unlockId && !unlockedContentIds.includes(d.unlockId)) return;
       html += '<button type="button" class="def" data-def="' + k + '" title="' + d.name + ' (key ' + d.hotkey + ')">' +
         (spriteUrl
           ? '<img class="def-sprite" src="' + spriteUrl + '" alt="" decoding="async" />'
@@ -863,6 +874,7 @@ export function mountGame(
 
   /* ---------- events from the game ---------- */
   const BEST_KEY = 'perimeter.best';
+  let runResultRecorded = false;
   function readBest() {
     try { return JSON.parse(localStorage.getItem(BEST_KEY)) || { cleared: 0, wins: 0 }; } catch { return { cleared: 0, wins: 0 }; }
   }
@@ -880,6 +892,23 @@ export function mountGame(
       : won ? 'Shift complete' : 'Core breached';
     title.className = won ? 'win' : 'loss';
     let extraStats = '';
+    if (!runResultRecorded) {
+      runResultRecorded = true;
+      try {
+        const pointsAwarded = onRunComplete?.({
+          runId: g.runId,
+          won,
+          mode: g.config.mode,
+          difficulty: g.config.difficulty,
+          incident: g.config.incident,
+          wavesCleared: cleared,
+          kills: g.stats.kills,
+        }) ?? 0;
+        extraStats += '<dt>Certification points</dt><dd>+' + pointsAwarded + '</dd>';
+      } catch {
+        toast('Certification points could not be saved in this browser.');
+      }
+    }
     if (g.config.mode === 'endless') {
       try {
         const score = recordEndlessScore(g.config, {
@@ -1014,7 +1043,15 @@ export function mountGame(
   }
 
   /* ---------- actions ---------- */
-  const REASONS = { lane: 'Threats walk here. Build beside the lane.', occupied: 'That cell already has a defense.', money: 'Not enough budget.', bounds: 'Outside the grid.', over: 'The shift is over.', patch: 'Choose a Patch before changing your defenses.' };
+  const REASONS = {
+    lane: 'Threats walk here. Build beside the lane.',
+    occupied: 'That cell already has a defense.',
+    money: 'Not enough budget.',
+    bounds: 'Outside the grid.',
+    over: 'The shift is over.',
+    patch: 'Choose a Patch before changing your defenses.',
+    locked: 'Unlock this option in the Certification Lab before using it.',
+  };
 
   function readSelectedConfig() {
     return {
@@ -1023,6 +1060,7 @@ export function mountGame(
       mode: $('mode-select').value,
       loadout: $('loadout-select').value,
       incident: $('incident-select').value,
+      unlockedContentIds,
     };
   }
 
@@ -1053,6 +1091,7 @@ export function mountGame(
     if (initialSave || ui.started) return;
     config = readSelectedConfig();
     g = newGame(config);
+    runResultRecorded = false;
     particles = [];
     leakMarks = [];
     upgradeFlashes.clear();
@@ -1065,6 +1104,10 @@ export function mountGame(
 
   function selectDef(k) {
     ensureAudio();
+    if (P.DEFS[k].unlockId && !unlockedContentIds.includes(P.DEFS[k].unlockId)) {
+      toast(REASONS.locked);
+      return;
+    }
     ui.sel = ui.sel === k ? null : k;
     ui.selTower = null;
   }
@@ -1203,6 +1246,7 @@ export function mountGame(
       resize();
     }
     ui.started = true;
+    onRunStarted?.();
     $('intro').hidden = true;
     syncRunSelection();
     ensureAudio();
@@ -1215,6 +1259,8 @@ export function mountGame(
     const k = ev.key;
     const idx = '123456789'.indexOf(k);
     if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); emitPanelSync('defenses'); return; }
+    const idx = '1234567890'.indexOf(k);
+    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); return; }
     switch (k) {
       case 'Escape': cancel(); break;
       case ' ': ev.preventDefault(); startWave(); break;

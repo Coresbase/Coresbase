@@ -23,6 +23,15 @@ export const LOADOUTS = [
     stealthDetectionFraction: 0,
     sellRefundFraction: 0.8,
   },
+  {
+    id: 'threat-researcher',
+    name: 'Threat Researcher',
+    description: 'Stealth threats are revealed within one-third of any defense’s range.',
+    upgradeCostMultiplier: 1,
+    stealthDetectionFraction: 1 / 3,
+    sellRefundFraction: 0.6,
+    unlockId: 'threat-researcher',
+  },
 ] as const
 
 export type LoadoutId = typeof LOADOUTS[number]['id']

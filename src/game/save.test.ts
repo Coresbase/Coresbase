@@ -50,7 +50,7 @@ describe('guest save format', () => {
     })
 
     expect(migrated).toMatchObject({
-      version: 4,
+      version: 5,
       mapId: 'perimeter',
       difficulty: 'engineer',
       mode: 'campaign',
@@ -71,7 +71,7 @@ describe('guest save format', () => {
     })
 
     expect(migrated).toMatchObject({
-      version: 4,
+      version: 5,
       patches: [],
       patchOffer: [],
       loadout: 'blue-team-lead',
@@ -89,11 +89,29 @@ describe('guest save format', () => {
     })
 
     expect(migrated).toMatchObject({
-      version: 4,
+      version: 5,
       patches: current.patches,
       patchOffer: current.patchOffer,
       loadout: 'blue-team-lead',
       incident: 'none',
+      unlockedContentIds: [],
+    })
+  })
+
+  it('migrates version 4 saves and preserves their Week 9 choices', () => {
+    const current = exportSave(createGame(5, { loadout: 'pen-tester', incident: 'budget-freeze' }))
+    const migrated = parseSave({
+      ...current,
+      version: 4,
+      runId: undefined,
+      unlockedContentIds: undefined,
+    })
+
+    expect(migrated).toMatchObject({
+      version: 5,
+      loadout: 'pen-tester',
+      incident: 'budget-freeze',
+      unlockedContentIds: [],
     })
   })
 
@@ -122,10 +140,31 @@ describe('guest save format', () => {
     expect(restored.patchIds).toEqual(game.patchIds)
     expect(restored.patchOffer).toEqual(game.patchOffer)
     expect(exportSave(restored)).toMatchObject({
-      version: 4,
+      version: 5,
       patches: game.patchIds,
       patchOffer: game.patchOffer,
     })
+  })
+
+  it('persists unlocked options and the run identity', () => {
+    const game = createGame(18, { unlockedContentIds: ['forensics-beacon', 'signal-correlation'] })
+    const placed = game.place('forensics', 5, 0)
+    if (!placed.ok) throw new Error('Expected the unlocked Forensics Beacon to be placeable.')
+    game.patchIds = ['signal-correlation']
+    const save = exportSave(game)
+    const restored = loadSave(save)
+
+    expect(save.version).toBe(5)
+    expect(restored.runId).toBe(game.runId)
+    expect(restored.config.unlockedContentIds).toEqual(game.config.unlockedContentIds)
+    expect(exportSave(restored).towers[0]?.type).toBe('forensics')
+    expect(parseSave({ ...save, unlockedContentIds: ['not-an-unlock'] })).toBeNull()
+    expect(parseSave({ ...save, unlockedContentIds: [] })).toBeNull()
+    expect(parseSave({
+      ...save,
+      unlockedContentIds: [],
+      towers: [{ ...save.towers[0], type: 'forensics' }],
+    })).toBeNull()
   })
 
   it('validates map-specific lane cells and accepts the unlocked build region', () => {

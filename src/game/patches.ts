@@ -26,6 +26,7 @@ export interface PatchDefinition {
   description: string
   decision: string
   effects: PatchEffect[]
+  unlockId?: string
 }
 
 export const PATCHES: PatchDefinition[] = [
@@ -221,6 +222,18 @@ export const PATCHES: PatchDefinition[] = [
       { hook: 'stat', stat: 'range', operation: 'multiply', value: 1.15, defense: 'honeypot' },
       { hook: 'stat', stat: 'lure', operation: 'multiply', value: 0.8, defense: 'honeypot' },
     ],
+  },
+  {
+    id: 'signal-correlation',
+    name: 'Signal Correlation',
+    rarity: 'rare',
+    description: 'IDS Sensors gain 20% range but cost 15% more to build.',
+    decision: 'Pay more for earlier warning across a wider area.',
+    effects: [
+      { hook: 'stat', stat: 'range', operation: 'multiply', value: 1.2, defense: 'ids' },
+      { hook: 'cost', category: 'build', multiplier: 1.15, defense: 'ids' },
+    ],
+    unlockId: 'signal-correlation',
   },
 ]
 
