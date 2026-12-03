@@ -17,6 +17,10 @@ import firewall1 from '../assets/towers/firewall_level_1.png'
 import firewall2 from '../assets/towers/firewall_level_2.png'
 import firewall3 from '../assets/towers/firewall_level_3.png'
 
+import forensics1 from '../assets/towers/forensics_beacon_level_1.png'
+import forensics2 from '../assets/towers/forensics_beacon_level_2.png'
+import forensics3 from '../assets/towers/forensics_beacon_level_3.png'
+
 import honeypot1 from '../assets/towers/honeypot_level_1.png'
 import honeypot2 from '../assets/towers/honeypot_level_2.png'
 import honeypot3 from '../assets/towers/honeypot_level_3.png'
@@ -44,11 +48,31 @@ import hunter3 from '../assets/towers/threat_hunter_level_3.png'
 import panelFrameSmallUrl from '../assets/panel_frame_small.png'
 import panelFrameLargeUrl from '../assets/panel_large_frame.png'
 import hudStatPanelUrl from '../assets/ui/hud_stat_panel.jpg'
-import hudBudgetIconUrl from '../assets/ui/hud_budget_icon.jpg'
-import hudWaveIconUrl from '../assets/ui/hud_wave_icon.jpg'
 import patchFrameCommonUrl from '../assets/ui/patch_card_frame_common.jpg'
 import patchFrameRareUrl from '../assets/ui/patch_card_frame_rare.jpg'
 import patchFrameEpicUrl from '../assets/ui/patch_card_frame_epic.jpg'
+
+import iconCloseCyanUrl from '../assets/icons/button_close_cyan.png'
+import iconPauseUrl from '../assets/icons/button_icon_pause.png'
+import iconHelpUrl from '../assets/icons/button_help.png'
+import iconPlusUrl from '../assets/icons/button_icon_plus.png'
+import iconLightningUrl from '../assets/icons/icon_lightning.png'
+import iconStarUrl from '../assets/icons/icon_star.png'
+import iconPlayUrl from '../assets/icons/icon_play.png'
+import iconFastforwardUrl from '../assets/icons/icon_fastforward.png'
+import iconSoundOnUrl from '../assets/icons/icon_sound_on.png'
+import iconSoundOffUrl from '../assets/icons/icon_sound_off.png'
+import iconShieldUrl from '../assets/icons/icon_shield.png'
+import iconBudgetUrl from '../assets/icons/icon_budget.png'
+import iconWaveUrl from '../assets/icons/icon_wave.png'
+import iconRestartUrl from '../assets/icons/icon_restart.png'
+
+import burstFireSmallUrl from '../assets/effects/fire_burst_small.png'
+import burstFireAUrl from '../assets/effects/fire_burst_a.png'
+import burstFireBUrl from '../assets/effects/fire_burst_b.png'
+import burstFrostAUrl from '../assets/effects/frost_burst_a.png'
+import burstFrostLargeUrl from '../assets/effects/frost_burst_large.png'
+import burstArcaneMagentaUrl from '../assets/effects/arcane_burst_magenta.png'
 
 import enemyPhishNormalUrl from '../assets/enemies/phish_normal.png'
 import enemyPhishDashUrl from '../assets/enemies/phish_dash.png'
@@ -60,6 +84,14 @@ import enemyZerodayStealthUrl from '../assets/enemies/zeroday_stealth.png'
 import enemyZerodayRevealedUrl from '../assets/enemies/zeroday_revealed.png'
 import enemyRansomwareBossUrl from '../assets/enemies/ransomware_boss.png'
 import enemyRansomwareEnragedUrl from '../assets/enemies/ransomware_enraged.png'
+import enemyWormUrl from '../assets/enemies/worm.png'
+import enemyWormlingUrl from '../assets/enemies/wormling.png'
+import enemyDdosUrl from '../assets/enemies/ddos.png'
+import enemyInsiderUrl from '../assets/enemies/insider.png'
+import enemyRootkitUrl from '../assets/enemies/rootkit.png'
+import enemyPhishingKitUrl from '../assets/enemies/phishingkit.png'
+import enemyHerderUrl from '../assets/enemies/herder.png'
+import enemyAptUrl from '../assets/enemies/apt.png'
 
 import projFireBoltA from '../assets/projectiles/fire_bolt_a.png'
 import projFireBoltB from '../assets/projectiles/fire_bolt_b.png'
@@ -76,8 +108,36 @@ export const CORE_SPRITE_URL = coreSpriteUrl
 export const PANEL_FRAME_SMALL_URL = panelFrameSmallUrl
 export const PANEL_FRAME_LARGE_URL = panelFrameLargeUrl
 export const HUD_STAT_PANEL_URL = hudStatPanelUrl
-export const HUD_BUDGET_ICON_URL = hudBudgetIconUrl
-export const HUD_WAVE_ICON_URL = hudWaveIconUrl
+
+export const ICON_CLOSE_URL = iconCloseCyanUrl
+export const ICON_PAUSE_URL = iconPauseUrl
+export const ICON_HELP_URL = iconHelpUrl
+export const ICON_PLUS_URL = iconPlusUrl
+export const ICON_LIGHTNING_URL = iconLightningUrl
+export const ICON_STAR_URL = iconStarUrl
+export const ICON_PLAY_URL = iconPlayUrl
+export const ICON_FASTFORWARD_URL = iconFastforwardUrl
+export const ICON_SOUND_ON_URL = iconSoundOnUrl
+export const ICON_SOUND_OFF_URL = iconSoundOffUrl
+export const ICON_SHIELD_URL = iconShieldUrl
+export const ICON_BUDGET_URL = iconBudgetUrl
+export const ICON_WAVE_URL = iconWaveUrl
+export const ICON_RESTART_URL = iconRestartUrl
+
+export const HUD_BUDGET_ICON_URL = iconBudgetUrl
+export const HUD_WAVE_ICON_URL = iconWaveUrl
+
+export const BURST_FX_URLS = {
+  fireSmall: burstFireSmallUrl,
+  fireA: burstFireAUrl,
+  fireB: burstFireBUrl,
+  frostA: burstFrostAUrl,
+  frostLarge: burstFrostLargeUrl,
+  arcaneMagenta: burstArcaneMagentaUrl,
+} as const
+
+export type BurstFxKind = keyof typeof BURST_FX_URLS
+
 export const PATCH_CARD_FRAMES: Record<'common' | 'rare' | 'epic', string> = {
   common: patchFrameCommonUrl,
   rare: patchFrameRareUrl,
@@ -101,6 +161,7 @@ export const TOWER_SPRITE_URLS: Record<string, readonly [string, string, string]
   patchserver: [patchserver1, patchserver2, patchserver3],
   vault: [vault1, vault2, vault3],
   hunter: [hunter1, hunter2, hunter3],
+  forensics: [forensics1, forensics2, forensics3],
 }
 
 export interface EnemyModeSprites {
@@ -122,6 +183,14 @@ export const ENEMY_SPRITE_URLS: Partial<Record<string, string>> = {
   malware: enemyMalwareArmoredUrl,
   zeroday: enemyZerodayRevealedUrl,
   ransomware: enemyRansomwareBossUrl,
+  worm: enemyWormUrl,
+  wormling: enemyWormlingUrl,
+  ddos: enemyDdosUrl,
+  insider: enemyInsiderUrl,
+  rootkit: enemyRootkitUrl,
+  phishingkit: enemyPhishingKitUrl,
+  herder: enemyHerderUrl,
+  apt: enemyAptUrl,
 }
 
 export interface ProjectileSpriteSpec {
@@ -212,8 +281,27 @@ export function preloadGameSprites(): void {
   loadImage(PANEL_FRAME_SMALL_URL)
   loadImage(PANEL_FRAME_LARGE_URL)
   loadImage(HUD_STAT_PANEL_URL)
-  loadImage(HUD_BUDGET_ICON_URL)
-  loadImage(HUD_WAVE_ICON_URL)
+  for (const iconUrl of [
+    ICON_CLOSE_URL,
+    ICON_PAUSE_URL,
+    ICON_HELP_URL,
+    ICON_PLUS_URL,
+    ICON_LIGHTNING_URL,
+    ICON_STAR_URL,
+    ICON_PLAY_URL,
+    ICON_FASTFORWARD_URL,
+    ICON_SOUND_ON_URL,
+    ICON_SOUND_OFF_URL,
+    ICON_SHIELD_URL,
+    ICON_BUDGET_URL,
+    ICON_WAVE_URL,
+    ICON_RESTART_URL,
+  ]) {
+    loadImage(iconUrl)
+  }
+  for (const burstUrl of Object.values(BURST_FX_URLS)) {
+    loadImage(burstUrl)
+  }
   for (const frameUrl of Object.values(PATCH_CARD_FRAMES)) {
     loadImage(frameUrl)
   }
@@ -229,6 +317,9 @@ export function preloadGameSprites(): void {
     if (!modes) continue
     loadImage(modes.primary)
     loadImage(modes.alternate)
+  }
+  for (const url of Object.values(ENEMY_SPRITE_URLS)) {
+    if (url) loadImage(url)
   }
   for (const tiers of Object.values(PROJECTILE_SPECS)) {
     for (const spec of tiers) {
