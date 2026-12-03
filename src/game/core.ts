@@ -9,6 +9,7 @@ import {
   INCIDENT_BY_ID,
   LOADOUT_BY_ID,
 } from './runOptions'
+import { CERTIFICATION_UNLOCK_BY_ID } from './certification'
 /*
  * Perimeter: game logic only. No DOM, no canvas, no timers.
  * The renderer reads state from a Game instance; tests drive it headless.
@@ -88,9 +89,15 @@ export const PerimeterCore = (function () {
       range: 5.2, damage: 14, rate: 1.2, stealthHit: true,
       blurb: 'A long-range analyst who detects and hits stealth threats without an IDS.',
       fact: 'Threat hunting proactively searches for signs of intrusion instead of waiting for an alert.'
-    }
+    },
+    forensics: {
+      key: 'forensics', name: 'Forensics Beacon', hotkey: '0', cost: 85,
+      range: 3.4, reveal: true, unlockId: 'forensics-beacon',
+      blurb: 'A low-cost sensor that reveals stealth threats in a shorter radius.',
+      fact: 'Digital forensics preserves and examines evidence from computers and networks.'
+    },
   };
-  const DEF_ORDER = ['firewall', 'antivirus', 'sandbox', 'ratelimiter', 'ids', 'honeypot', 'patchserver', 'vault', 'hunter'];
+  const DEF_ORDER = ['firewall', 'antivirus', 'sandbox', 'ratelimiter', 'ids', 'honeypot', 'patchserver', 'vault', 'hunter', 'forensics'];
 
   const BRANCHES = {
     firewall: { alpha: 'Breach Breaker', beta: 'Packet Stabilizer' },
@@ -101,7 +108,8 @@ export const PerimeterCore = (function () {
     honeypot: { alpha: 'Sticky Decoy', beta: 'Wide Decoy' },
     patchserver: { alpha: 'Emergency Repair', beta: 'Redundant Patches' },
     vault: { alpha: 'Wide Shield', beta: 'Signal Hardened' },
-    hunter: { alpha: 'Critical Trace', beta: 'Rapid Hunt' }
+    hunter: { alpha: 'Critical Trace', beta: 'Rapid Hunt' },
+    forensics: { alpha: 'Wide Spectrum', beta: 'Forensic Mark' }
   };
 
   const ENEMIES = {
@@ -180,14 +188,16 @@ export const PerimeterCore = (function () {
     const repair = d.repair ? d.repair + (l > 0 ? l : 0) : 0;
     return {
       range: d.range + 0.3 * l +
-        (branch === 'beta' && ['ratelimiter', 'ids', 'honeypot', 'vault'].includes(type) ? 0.8 : 0),
+        (branch === 'beta' && ['ratelimiter', 'ids', 'honeypot', 'vault', 'forensics'].includes(type) ? 0.8 : 0) +
+        (branch === 'alpha' && type === 'forensics' ? 0.8 : 0),
       damage: d.damage ? d.damage * (1 + 0.7 * l) *
         (branch === 'alpha' && ['firewall', 'antivirus', 'hunter'].includes(type) ? 1.35 : 1) : 0,
       rate: d.rate ? d.rate * Math.pow(0.92, l) *
         (branch === 'beta' && ['antivirus', 'sandbox', 'hunter'].includes(type) ? 0.72 : 1) : 0,
       splash: (d.splash || 0) + (branch === 'alpha' && type === 'sandbox' ? 0.5 : 0),
       slow: d.slow ? Math.min(0.7, d.slow + 0.1 * l + (branch === 'alpha' && type === 'ratelimiter' ? 0.15 : 0)) : 0,
-      vuln: d.vuln ? d.vuln + 0.07 * l + (branch === 'alpha' && type === 'ids' ? 0.1 : 0) : 0,
+      vuln: d.vuln ? d.vuln + 0.07 * l + (branch === 'alpha' && type === 'ids' ? 0.1 : 0)
+        : branch === 'beta' && type === 'forensics' ? 0.12 : 0,
       lure: d.lure ? d.lure + 0.05 * l + (branch === 'alpha' && type === 'honeypot' ? 0.12 : 0) : 0,
       repair: repair + (branch === 'alpha' && type === 'patchserver' ? 3 : branch === 'beta' && type === 'patchserver' ? 1 : 0),
       shield: d.shield !== undefined ? d.shield : 0,
@@ -223,11 +233,20 @@ export const PerimeterCore = (function () {
       mode: config && config.mode || 'campaign',
       loadout: config && config.loadout || DEFAULT_LOADOUT_ID,
       incident: config && config.incident || DEFAULT_INCIDENT_ID,
+      unlockedContentIds: config && config.unlockedContentIds || [],
     };
+    this.runId = config && config.runId ||
+      'run-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     if (!DIFFICULTIES[this.config.difficulty]) throw new Error('Unknown difficulty: ' + this.config.difficulty);
     if (!MODES[this.config.mode]) throw new Error('Unknown game mode: ' + this.config.mode);
     if (!LOADOUT_BY_ID.has(this.config.loadout)) throw new Error('Unknown loadout: ' + this.config.loadout);
     if (!INCIDENT_BY_ID.has(this.config.incident)) throw new Error('Unknown incident: ' + this.config.incident);
+    if (
+      !Array.isArray(this.config.unlockedContentIds) ||
+      this.config.unlockedContentIds.some((id) => !CERTIFICATION_UNLOCK_BY_ID.has(id)) ||
+      (LOADOUT_BY_ID.get(this.config.loadout).unlockId &&
+        !this.config.unlockedContentIds.includes(LOADOUT_BY_ID.get(this.config.loadout).unlockId))
+    ) throw new Error('Unknown or locked run content.');
     getMap(this.config.mapId);
     this.recordEvents = false;
     this.reset();
@@ -330,7 +349,10 @@ export const PerimeterCore = (function () {
   };
 
   Game.prototype.drawPatchOffer = function () {
-    const available = PATCHES.filter((patch) => !this.patchIds.includes(patch.id));
+    const available = PATCHES.filter((patch) =>
+      !this.patchIds.includes(patch.id) &&
+      (!patch.unlockId || this.config.unlockedContentIds.includes(patch.unlockId)),
+    );
     const offered = [];
     while (offered.length < 3 && available.length) {
       const weights = available.map((patch) => patch.rarity === 'epic' ? 1 : patch.rarity === 'rare' ? 2 : 4);
@@ -376,6 +398,9 @@ export const PerimeterCore = (function () {
 
   Game.prototype.checkPlace = function (type, c, r) {
     if (!DEFS[type]) return { ok: false, reason: 'unknown' };
+    if (DEFS[type].unlockId && !this.config.unlockedContentIds.includes(DEFS[type].unlockId)) {
+      return { ok: false, reason: 'locked' };
+    }
     if (this.state === 'won' || this.state === 'lost') return { ok: false, reason: 'over' };
     if (this.state === 'patch') return { ok: false, reason: 'patch' };
     if (c < 0 || r < 0 || c >= this.map.cols || r >= this.map.rows) return { ok: false, reason: 'bounds' };
@@ -989,6 +1014,7 @@ export type CoreEnemy = {
 
 export type CoreGame = {
   recordEvents: boolean
+  runId: string
   config: RunConfig
   map: ReturnType<typeof getMap>
   waveLimit: number
@@ -1004,6 +1030,7 @@ export type CoreGame = {
   events: { type: string; [key: string]: unknown }[]
   stats: { kills: number; leaks: number; built: number }
   checkPlace(type: string, c: number, r: number): { ok: boolean; reason?: string }
+  drawPatchOffer(): string[]
   startWave(): boolean
   spawn(type: string, wave: number, routeId?: string): CoreEnemy
   update(dt: number): void
@@ -1028,6 +1055,7 @@ export interface RunConfig {
   mode: 'campaign' | 'endless'
   loadout: import('./runOptions').LoadoutId
   incident: import('./runOptions').IncidentId
+  unlockedContentIds: import('./certification').CertificationUnlockId[]
 }
 
 export function createGame(seed = 1, config?: Partial<RunConfig>): CoreGame {

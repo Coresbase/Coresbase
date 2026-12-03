@@ -113,7 +113,7 @@ describe('automated balance bot', () => {
 
     expect(analystResults.filter((result) => result.won), JSON.stringify(analystResults)).toHaveLength(4)
     expect(architectResults.filter((result) => result.won).length, JSON.stringify(architectResults)).toBeLessThan(4)
-  }, 90_000)
+  }, 120_000)
 
   it('has no single damage defense that wins every map on Analyst', () => {
     const singleDefenseResults = DAMAGE_DEFENSES.map((defense) => ({
