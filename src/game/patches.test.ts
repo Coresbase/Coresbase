@@ -4,8 +4,9 @@ import { PATCHES } from './patches'
 
 describe('Week 8 run Patches', () => {
   it('defines twenty unique Patches with rarity and gameplay hooks', () => {
-    expect(PATCHES).toHaveLength(20)
-    expect(new Set(PATCHES.map((patch) => patch.id)).size).toBe(20)
+    expect(PATCHES).toHaveLength(21)
+    expect(new Set(PATCHES.map((patch) => patch.id)).size).toBe(21)
+    expect(PATCHES.filter((patch) => !patch.unlockId)).toHaveLength(20)
     expect(PATCHES.every((patch) => patch.name && patch.decision && patch.effects.length > 0)).toBe(true)
   })
 })
@@ -66,6 +67,16 @@ describe('Week 9 loadouts and Incidents', () => {
 })
 
 describe('Week 8 run Patches', () => {
+  it('only offers certification Patches after their option is unlocked', () => {
+    const locked = createGame(16)
+    locked.patchIds = PATCHES.filter((patch) => patch.id !== 'signal-correlation').map((patch) => patch.id)
+    expect(locked.drawPatchOffer()).not.toContain('signal-correlation')
+
+    const unlocked = createGame(16, { unlockedContentIds: ['signal-correlation'] })
+    unlocked.patchIds = locked.patchIds.slice()
+    expect(unlocked.drawPatchOffer()).toContain('signal-correlation')
+  })
+
   it('offers three distinct Patches after a cleared wave and requires one choice', () => {
     const game = createGame(17)
     game.recordEvents = true

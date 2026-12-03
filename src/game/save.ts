@@ -7,6 +7,7 @@ import {
   INCIDENT_BY_ID,
   LOADOUT_BY_ID,
 } from './runOptions'
+import { CERTIFICATION_UNLOCK_BY_ID, type CertificationUnlockId } from './certification'
 
 export type DefenseType =
   | 'firewall'
@@ -18,17 +19,20 @@ export type DefenseType =
   | 'patchserver'
   | 'vault'
   | 'hunter'
+  | 'forensics'
 
 export type TargetMode = 'first' | 'last' | 'strongest' | 'weakest'
 export type DefenseBranch = 'alpha' | 'beta'
 
 export interface SaveData {
-  version: 4
+  version: 5
+  runId: string
   mapId: string
   difficulty: RunConfig['difficulty']
   mode: RunConfig['mode']
   loadout: RunConfig['loadout']
   incident: RunConfig['incident']
+  unlockedContentIds: CertificationUnlockId[]
   wave: number
   money: number
   integrity: number
@@ -47,7 +51,7 @@ export interface SaveData {
   completed: boolean
 }
 
-type GameForSave = Pick<CoreGame, 'state' | 'wave' | 'waveLimit' | 'money' | 'integrity' | 'towers'>
+type GameForSave = Pick<CoreGame, 'state' | 'runId' | 'wave' | 'waveLimit' | 'money' | 'integrity' | 'towers'>
   & Pick<CoreGame, 'config' | 'map' | 'patchIds' | 'patchOffer'>
 
 const DEFENSE_TYPES = new Set<DefenseType>([
@@ -60,6 +64,7 @@ const DEFENSE_TYPES = new Set<DefenseType>([
   'patchserver',
   'vault',
   'hunter',
+  'forensics',
 ])
 const TARGET_MODES = new Set<TargetMode>(['first', 'last', 'strongest', 'weakest'])
 const BRANCHES = new Set<DefenseBranch>(['alpha', 'beta'])
@@ -69,6 +74,7 @@ const DIFFICULTIES = new Set<RunConfig['difficulty']>(['analyst', 'engineer', 'a
 const MODES = new Set<RunConfig['mode']>(['campaign', 'endless'])
 const LOADOUTS = new Set(LOADOUT_BY_ID.keys())
 const INCIDENTS = new Set(INCIDENT_BY_ID.keys())
+const CONTENT_UNLOCKS = new Set(CERTIFICATION_UNLOCK_BY_ID.keys())
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -87,17 +93,32 @@ function isBranch(value: unknown): value is DefenseBranch {
 }
 
 export function parseSave(input: unknown): SaveData | null {
-  if (!isRecord(input) || ![1, 2, 3, 4].includes(input.version as number)) return null
+  if (!isRecord(input) || ![1, 2, 3, 4, 5].includes(input.version as number)) return null
 
   const mapId = input.version === 1 ? DEFAULT_MAP_ID : input.mapId
   const difficulty = input.version === 1 ? 'engineer' : input.difficulty
   const mode = input.version === 1 ? 'campaign' : input.mode
-  const loadout = input.version === 4 ? input.loadout : DEFAULT_LOADOUT_ID
-  const incident = input.version === 4 ? input.incident : DEFAULT_INCIDENT_ID
+  const isWeek9Save = input.version === 4 || input.version === 5
+  const loadout = isWeek9Save ? input.loadout : DEFAULT_LOADOUT_ID
+  const incident = isWeek9Save ? input.incident : DEFAULT_INCIDENT_ID
+  const unlockedContentIds = input.version === 5 ? input.unlockedContentIds : []
   if (typeof mapId !== 'string' || typeof difficulty !== 'string' || typeof mode !== 'string') return null
   if (!DIFFICULTIES.has(difficulty as RunConfig['difficulty']) || !MODES.has(mode as RunConfig['mode'])) return null
   if (typeof loadout !== 'string' || !LOADOUTS.has(loadout as RunConfig['loadout'])) return null
   if (typeof incident !== 'string' || !INCIDENTS.has(incident as RunConfig['incident'])) return null
+  if (
+    !Array.isArray(unlockedContentIds) ||
+    unlockedContentIds.length > CERTIFICATION_UNLOCK_BY_ID.size ||
+    unlockedContentIds.some(
+      (id) => typeof id !== 'string' || !CONTENT_UNLOCKS.has(id as CertificationUnlockId),
+    ) ||
+    new Set(unlockedContentIds).size !== unlockedContentIds.length
+  ) return null
+  const selectedLoadout = LOADOUT_BY_ID.get(loadout as RunConfig['loadout'])
+  const requiredLoadoutUnlock = selectedLoadout && 'unlockId' in selectedLoadout
+    ? selectedLoadout.unlockId
+    : undefined
+  if (requiredLoadoutUnlock && !unlockedContentIds.includes(requiredLoadoutUnlock)) return null
 
   let map
   try {
@@ -108,8 +129,8 @@ export function parseSave(input: unknown): SaveData | null {
   const pathCells = new Set(map.routes.flatMap((route) => [...buildRoute(route.waypoints).cells]))
 
   const { wave, money, integrity, towers, updatedAt } = input
-  const patches = input.version === 3 || input.version === 4 ? input.patches : []
-  const patchOffer = input.version === 3 || input.version === 4 ? input.patchOffer : []
+  const patches = input.version === 3 || input.version === 4 || input.version === 5 ? input.patches : []
+  const patchOffer = input.version === 3 || input.version === 4 || input.version === 5 ? input.patchOffer : []
   const completed = input.completed === true
 
   const maxWave = mode === 'endless'
@@ -126,11 +147,20 @@ export function parseSave(input: unknown): SaveData | null {
   if (
     !Array.isArray(patches) ||
     patches.length > PATCHES.length ||
-    patches.some((id) => typeof id !== 'string' || !PATCH_BY_ID.has(id)) ||
+    patches.some((id) =>
+      typeof id !== 'string' ||
+      !PATCH_BY_ID.has(id) ||
+      (PATCH_BY_ID.get(id)?.unlockId && !unlockedContentIds.includes(PATCH_BY_ID.get(id)?.unlockId)),
+    ) ||
     new Set(patches).size !== patches.length ||
     !Array.isArray(patchOffer) ||
     patchOffer.length > 3 ||
-    patchOffer.some((id) => typeof id !== 'string' || !PATCH_BY_ID.has(id) || patches.includes(id)) ||
+    patchOffer.some((id) =>
+      typeof id !== 'string' ||
+      !PATCH_BY_ID.has(id) ||
+      patches.includes(id) ||
+      (PATCH_BY_ID.get(id)?.unlockId && !unlockedContentIds.includes(PATCH_BY_ID.get(id)?.unlockId)),
+    ) ||
     new Set(patchOffer).size !== patchOffer.length
   ) return null
   if (input.completed !== undefined && typeof input.completed !== 'boolean') return null
@@ -138,12 +168,19 @@ export function parseSave(input: unknown): SaveData | null {
   if (updatedAt !== undefined && (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) || updatedAt < 0)) {
     return null
   }
+  const runId = input.version === 5
+    ? input.runId
+    : `legacy-${String(updatedAt ?? 0)}-${String(wave)}-${String(money)}`
+  if (typeof runId !== 'string' || runId.length < 1 || runId.length > 120) return null
 
   const seen = new Set<string>()
   const parsedTowers: SaveData['towers'] = []
 
   for (const rawTower of towers) {
     if (!isRecord(rawTower) || !isDefenseType(rawTower.type)) return null
+    const defense = PerimeterCore.DEFS[rawTower.type]
+    const requiredDefenseUnlock = 'unlockId' in defense ? defense.unlockId : undefined
+    if (requiredDefenseUnlock && !unlockedContentIds.includes(requiredDefenseUnlock)) return null
 
     const { c, r, level } = rawTower
     if (!Number.isInteger(c) || !Number.isInteger(r) || !Number.isInteger(level)) return null
@@ -195,12 +232,14 @@ export function parseSave(input: unknown): SaveData | null {
   }
 
   return {
-    version: 4,
+    version: 5,
+    runId,
     mapId,
     difficulty: difficulty as RunConfig['difficulty'],
     mode: mode as RunConfig['mode'],
     loadout: loadout as RunConfig['loadout'],
     incident: incident as RunConfig['incident'],
+    unlockedContentIds: unlockedContentIds as CertificationUnlockId[],
     wave: wave as number,
     money: Math.floor(money),
     integrity: integrity as number,
@@ -219,12 +258,14 @@ export function exportSave(game: GameForSave): SaveData {
 
   const completed = game.state === 'won'
   const save = parseSave({
-    version: 4,
+    version: 5,
+    runId: game.runId,
     mapId: game.config.mapId,
     difficulty: game.config.difficulty,
     mode: game.config.mode,
     loadout: game.config.loadout,
     incident: game.config.incident,
+    unlockedContentIds: game.config.unlockedContentIds,
     wave: completed ? game.waveLimit : Math.max(1, game.wave + 1),
     money: game.money,
     integrity: game.integrity,
@@ -257,7 +298,9 @@ export function loadSave(input: unknown) {
     mode: save.mode,
     loadout: save.loadout,
     incident: save.incident,
+    unlockedContentIds: save.unlockedContentIds,
   })
+  game.runId = save.runId
   game.recordEvents = true
   game.money = MAX_MONEY
   game.wave = save.wave - 1

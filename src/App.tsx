@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import netwardLogo from './assets/coresbase.png'
 import { PerimeterCore } from './game/core'
+import type { CompletedRun, CertificationUnlockId } from './game/certification'
 import { INCIDENTS, LOADOUTS } from './game/runOptions'
 import { mountGame } from './game/renderer'
 import type { SaveData } from './game/save'
@@ -10,11 +11,27 @@ type AppProps = {
   initialSave?: SaveData | null
   onSave?: (save: SaveData) => void
   onResetSave?: () => void
+  onRunComplete?: (run: CompletedRun) => number
+  onRunStarted?: () => void
+  onOpenProgress?: () => void
+  unlockedContentIds?: CertificationUnlockId[]
 }
 
-function App({ initialSave = null, onSave, onResetSave }: AppProps) {
+function App({
+  initialSave = null,
+  onSave,
+  onResetSave,
+  onRunComplete,
+  onRunStarted,
+  onOpenProgress,
+  unlockedContentIds = [],
+}: AppProps) {
   const [drawerPinned, setDrawerPinned] = useState(false)
-  useEffect(() => mountGame(initialSave, onSave, onResetSave), [initialSave, onSave, onResetSave])
+  const activeUnlocks = initialSave?.unlockedContentIds ?? unlockedContentIds
+  useEffect(
+    () => mountGame(initialSave, onSave, onResetSave, onRunComplete, onRunStarted, activeUnlocks),
+    [initialSave, onSave, onResetSave, onRunComplete, onRunStarted, activeUnlocks],
+  )
 
   return (
     <div className="app" id="game-app">
@@ -63,6 +80,11 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
           <button className="btn" id="btn-glossary" type="button">
             Glossary
           </button>
+          {onOpenProgress && (
+            <button className="btn" type="button" onClick={onOpenProgress}>
+              Progress &amp; saves
+            </button>
+          )}
         </div>
       </header>
 
@@ -91,74 +113,80 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
           </div>
 
           <div className="overlay" id="intro">
-            <div className="card">
-              <img className="intro-logo" src={netwardLogo} alt="" />
-              <h1>Coresbase</h1>
-              <p className="lede">You are the on-call security analyst.</p>
-              <p>
-                Threats come in from the Internet and follow the lane to the Core. Build defenses
-                on the grid beside it. If core integrity reaches zero, the shift is over. Choose a
-                campaign difficulty or see how long you can last in Endless mode.
-              </p>
-              <ul>
-                <li>An IDS reveals stealth threats; a Threat Hunter can hit them directly.</li>
-                <li>Malware is armored. Antivirus hits it twice as hard.</li>
-                <li>Sandboxes clear swarms. Rate Limiters buy time for everything else.</li>
-              </ul>
-              <div className="run-settings">
-                <label htmlFor="map-select">
-                  Map
-                  <select id="map-select" defaultValue={PerimeterCore.DEFAULT_MAP_ID}>
-                    {PerimeterCore.MAPS.map((map) => (
-                      <option key={map.id} value={map.id}>{map.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <p id="map-description" className="hint" />
-                <label htmlFor="difficulty-select">
-                  Difficulty
-                  <select id="difficulty-select" defaultValue="engineer">
-                    {Object.entries(PerimeterCore.DIFFICULTIES).map(([id, difficulty]) => (
-                      <option key={id} value={id}>{difficulty.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label htmlFor="mode-select">
-                  Mode
-                  <select id="mode-select" defaultValue="campaign">
-                    {Object.entries(PerimeterCore.MODES).map(([id, name]) => (
-                      <option key={id} value={id}>{name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label htmlFor="loadout-select">
-                  Loadout
-                  <select id="loadout-select" defaultValue="blue-team-lead">
-                    {LOADOUTS.map((loadout) => (
-                      <option key={loadout.id} value={loadout.id}>{loadout.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <p id="loadout-description" className="hint" aria-live="polite" />
-                <label htmlFor="incident-select">
-                  Optional incident
-                  <select id="incident-select" defaultValue="none">
-                    {INCIDENTS.map((incident) => (
-                      <option key={incident.id} value={incident.id}>{incident.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <p id="incident-description" className="hint" aria-live="polite" />
-                <p id="run-settings-note" className="hint" aria-live="polite" />
-                <p id="endless-best" className="hint" aria-live="polite" />
-              </div>
-              <button className="btn primary" id="btn-begin" type="button">
-                Begin shift
-              </button>
-              <p className="keys">
-                Keys: 1–9 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
-                · Esc cancel
-              </p>
+            <div className="card intro-card">
+              <section className="intro-copy">
+                <img className="intro-logo" src={netwardLogo} alt="" />
+                <h1>Coresbase</h1>
+                <p className="lede">You are the on-call security analyst.</p>
+                <p>
+                  Threats come in from the Internet and follow the lane to the Core. Build defenses
+                  on the grid beside it. If core integrity reaches zero, the shift is over. Choose a
+                  campaign difficulty or see how long you can last in Endless mode.
+                </p>
+                <ul>
+                  <li>An IDS reveals stealth threats; a Threat Hunter can hit them directly.</li>
+                  <li>Malware is armored. Antivirus hits it twice as hard.</li>
+                  <li>Sandboxes clear swarms. Rate Limiters buy time for everything else.</li>
+                </ul>
+              </section>
+              <section className="intro-options" aria-label="New shift settings">
+                <div className="run-settings">
+                  <label htmlFor="map-select">
+                    Map
+                    <select id="map-select" defaultValue={PerimeterCore.DEFAULT_MAP_ID}>
+                      {PerimeterCore.MAPS.map((map) => (
+                        <option key={map.id} value={map.id}>{map.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p id="map-description" className="hint" />
+                  <label htmlFor="difficulty-select">
+                    Difficulty
+                    <select id="difficulty-select" defaultValue="engineer">
+                      {Object.entries(PerimeterCore.DIFFICULTIES).map(([id, difficulty]) => (
+                        <option key={id} value={id}>{difficulty.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label htmlFor="mode-select">
+                    Mode
+                    <select id="mode-select" defaultValue="campaign">
+                      {Object.entries(PerimeterCore.MODES).map(([id, name]) => (
+                        <option key={id} value={id}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label htmlFor="loadout-select">
+                    Loadout
+                    <select id="loadout-select" defaultValue="blue-team-lead">
+                      {LOADOUTS.filter((loadout) =>
+                        !('unlockId' in loadout) || activeUnlocks.includes(loadout.unlockId),
+                      ).map((loadout) => (
+                        <option key={loadout.id} value={loadout.id}>{loadout.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p id="loadout-description" className="hint" aria-live="polite" />
+                  <label htmlFor="incident-select">
+                    Optional incident
+                    <select id="incident-select" defaultValue="none">
+                      {INCIDENTS.map((incident) => (
+                        <option key={incident.id} value={incident.id}>{incident.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p id="incident-description" className="hint" aria-live="polite" />
+                  <p id="run-settings-note" className="hint" aria-live="polite" />
+                  <p id="endless-best" className="hint" aria-live="polite" />
+                </div>
+                <button className="btn primary" id="btn-begin" type="button">
+                  Begin shift
+                </button>
+                <p className="keys">
+                  Keys: 1–0 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
+                  · Esc cancel
+                </p>
+              </section>
             </div>
           </div>
 
