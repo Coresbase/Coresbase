@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import coresbaseLogo from '../assets/coresbase.png'
 import App from '../App'
 import IntroMenuEnhancer from '../components/IntroMenuEnhancer'
+import { PerimeterCore } from '../game/core'
+import { getMap } from '../game/maps'
+import { INCIDENT_BY_ID, LOADOUT_BY_ID } from '../game/runOptions'
+import { ICON_PLAY_URL, ICON_RESTART_URL, ICON_STAR_URL } from '../game/uiAssets'
 import {
   awardCertificationPoints,
   CERTIFICATION_UNLOCKS,
@@ -215,33 +220,101 @@ export default function Play() {
   )
 
   if (savedGame && choice === null && !runStarted) {
+    let mapName: string
+    try {
+      mapName = getMap(savedGame.mapId).name
+    } catch {
+      mapName = savedGame.mapId
+    }
+    const difficultyName = PerimeterCore.DIFFICULTIES[savedGame.difficulty]?.name ?? savedGame.difficulty
+    const modeName = PerimeterCore.MODES[savedGame.mode] ?? savedGame.mode
+    const loadoutName = LOADOUT_BY_ID.get(savedGame.loadout)?.name ?? savedGame.loadout
+    const incidentName = savedGame.incident !== 'none'
+      ? (INCIDENT_BY_ID.get(savedGame.incident)?.name ?? savedGame.incident)
+      : null
+
     return (
       <main className="save-choice">
-        <Link className="text-link" to="/">← Coresbase</Link>
-        <section className="save-choice-card">
-          <p className="eyebrow">Guest progress found</p>
-          <h1>Welcome back.</h1>
-          <p className="save-summary">
-            Wave {savedGame.completed ? 'campaign complete' : savedGame.wave} · ${savedGame.money} budget
-            · {savedGame.towers.length} {savedGame.towers.length === 1 ? 'defense' : 'defenses'}
-          </p>
-          <div className="save-choice-actions">
-            <button className="btn primary" type="button" onClick={() => {
-              setActiveSave(savedGame)
-              setChoice('continue')
-            }}>
-              Continue
-            </button>
-            <button className="btn" type="button" onClick={startNewGame}>
-              New game
-            </button>
-            <button className="btn" type="button" onClick={() => setProgressToolsOpen(true)}>
-              Progress &amp; saves
-            </button>
-          </div>
-          <p className="landing-note">Saved only in this browser. Clearing site data removes it.</p>
-        </section>
-        {progress.message && <p className="storage-warning" role="status">{progress.message}</p>}
+        <div className="save-choice-shell">
+          <Link className="text-link save-back-link" to="/">← Back to Coresbase</Link>
+          <section className="save-choice-card" aria-labelledby="save-welcome-title">
+            <p className="save-choice-tab">Saved Shift Found</p>
+            <div className="save-choice-head">
+              <img className="save-choice-logo" src={coresbaseLogo} alt="Coresbase" />
+              <div className="save-choice-title-group">
+                <h1 id="save-welcome-title">Welcome back</h1>
+                <p className="save-choice-subtitle">
+                  <span>{mapName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{difficultyName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{modeName}</span>
+                </p>
+              </div>
+            </div>
+
+            <dl className="save-telemetry" aria-label="Saved shift telemetry">
+              <div>
+                <dt>Wave</dt>
+                <dd>{savedGame.completed ? 'Complete' : savedGame.wave}</dd>
+              </div>
+              <div>
+                <dt>Core Integrity</dt>
+                <dd>{savedGame.integrity}/{PerimeterCore.START_INTEGRITY}</dd>
+              </div>
+              <div>
+                <dt>Budget</dt>
+                <dd>${savedGame.money}</dd>
+              </div>
+              <div>
+                <dt>Defenses</dt>
+                <dd>{savedGame.towers.length}</dd>
+              </div>
+            </dl>
+
+            <p className="save-summary">
+              <span>{loadoutName}</span>
+              {incidentName && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span>{incidentName}</span>
+                </>
+              )}
+              {savedGame.patches.length > 0 && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span>
+                    {savedGame.patches.length} {savedGame.patches.length === 1 ? 'Patch' : 'Patches'} active
+                  </span>
+                </>
+              )}
+            </p>
+
+            <div className="save-choice-actions">
+              <button
+                className="btn primary btn-with-icon save-btn-continue"
+                type="button"
+                onClick={() => {
+                  setActiveSave(savedGame)
+                  setChoice('continue')
+                }}
+              >
+                <img className="hud-img-icon" src={ICON_PLAY_URL} alt="" aria-hidden="true" decoding="async" />
+                <span>Continue Shift</span>
+              </button>
+              <button className="btn btn-with-icon" type="button" onClick={startNewGame}>
+                <img className="hud-img-icon" src={ICON_RESTART_URL} alt="" aria-hidden="true" decoding="async" />
+                <span>New Game</span>
+              </button>
+              <button className="btn btn-with-icon" type="button" onClick={() => setProgressToolsOpen(true)}>
+                <img className="hud-img-icon" src={ICON_STAR_URL} alt="" aria-hidden="true" decoding="async" />
+                <span>Progress &amp; Saves</span>
+              </button>
+            </div>
+            <p className="landing-note">Saved only in this browser. Clearing site data removes it.</p>
+          </section>
+          {progress.message && <p className="storage-warning" role="status">{progress.message}</p>}
+        </div>
         {progressTools}
       </main>
     )

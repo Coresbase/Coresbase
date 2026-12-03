@@ -1024,6 +1024,146 @@ export function drawSpriteBurst(c: CanvasRenderingContext2D, p: SpriteBurstLike)
   c.restore()
 }
 
+export interface CyberBattlefieldGridOptions {
+  cols: number
+  rows: number
+  coreCell: readonly [number, number]
+  timeSec: number
+  bgColor: string
+  gridColor: string
+  defColor: string
+  coreColor: string
+}
+
+export function drawCyberBattlefieldGrid(
+  c: CanvasRenderingContext2D,
+  opts: CyberBattlefieldGridOptions,
+): void {
+  const { cols, rows, coreCell, timeSec } = opts
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 1.4)
+
+  c.save()
+
+  // 1. Deep SOC obsidian-navy ambient field gradient
+  const bgGrad = c.createRadialGradient(
+    cols * 0.5,
+    rows * 0.48,
+    Math.min(cols, rows) * 0.14,
+    cols * 0.5,
+    rows * 0.5,
+    Math.hypot(cols, rows) * 0.62,
+  )
+  bgGrad.addColorStop(0, '#0a182d')
+  bgGrad.addColorStop(0.55, '#071222')
+  bgGrad.addColorStop(1, '#040a14')
+  c.fillStyle = bgGrad
+  c.fillRect(0, 0, cols, rows)
+
+  // 2. Soft ambient telemetry glow radiating around the Core sector
+  const coreX = coreCell[0] + 0.5
+  const coreY = coreCell[1] + 0.5
+  const coreAura = c.createRadialGradient(coreX, coreY, 0.25, coreX, coreY, 3.6)
+  coreAura.addColorStop(0, `rgba(110, 152, 255, ${0.14 + 0.04 * pulse})`)
+  coreAura.addColorStop(0.45, 'rgba(32, 168, 232, 0.06)')
+  coreAura.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  c.fillStyle = coreAura
+  c.beginPath()
+  c.arc(coreX, coreY, 3.6, 0, Math.PI * 2)
+  c.fill()
+
+  // 3. Subtle alternating build-zone checkerboard & micro node dots (whisper-quiet contrast)
+  c.fillStyle = 'rgba(38, 134, 206, 0.032)'
+  for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < rows; row++) {
+      if ((col + row) % 2 === 0) {
+        c.fillRect(col + 0.04, row + 0.04, 0.92, 0.92)
+      }
+    }
+  }
+
+  c.fillStyle = 'rgba(72, 198, 255, 0.095)'
+  for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < rows; row++) {
+      c.fillRect(col + 0.482, row + 0.482, 0.036, 0.036)
+    }
+  }
+
+  // 4. Primary 1x1 cell grid hairlines
+  c.strokeStyle = 'rgba(40, 134, 198, 0.24)'
+  c.lineWidth = 0.018
+  c.beginPath()
+  for (let i = 0; i <= cols; i++) {
+    c.moveTo(i, 0)
+    c.lineTo(i, rows)
+  }
+  for (let j = 0; j <= rows; j++) {
+    c.moveTo(0, j)
+    c.lineTo(cols, j)
+  }
+  c.stroke()
+
+  // 5. Major 4x4 tactical sector dividers
+  c.strokeStyle = 'rgba(54, 196, 255, 0.22)'
+  c.lineWidth = 0.026
+  c.beginPath()
+  for (let i = 4; i < cols; i += 4) {
+    c.moveTo(i, 0)
+    c.lineTo(i, rows)
+  }
+  for (let j = 4; j < rows; j += 4) {
+    c.moveTo(0, j)
+    c.lineTo(cols, j)
+  }
+  c.stroke()
+
+  // 6. Luminous + calibration crosshairs at 4x4 intersections
+  c.strokeStyle = `rgba(98, 232, 255, ${0.32 + 0.1 * pulse})`
+  c.lineWidth = 0.024
+  const arm = 0.11
+  c.beginPath()
+  for (let i = 4; i < cols; i += 4) {
+    for (let j = 4; j < rows; j += 4) {
+      c.moveTo(i - arm, j)
+      c.lineTo(i + arm, j)
+      c.moveTo(i, j - arm)
+      c.lineTo(i, j + arm)
+    }
+  }
+  c.stroke()
+
+  // 7. Outer perimeter calibration ticks & corner targeting brackets
+  c.strokeStyle = 'rgba(64, 212, 255, 0.26)'
+  c.lineWidth = 0.02
+  c.beginPath()
+  for (let i = 1; i < cols; i++) {
+    c.moveTo(i, 0)
+    c.lineTo(i, 0.09)
+    c.moveTo(i, rows)
+    c.lineTo(i, rows - 0.09)
+  }
+  for (let j = 1; j < rows; j++) {
+    c.moveTo(0, j)
+    c.lineTo(0.09, j)
+    c.moveTo(cols, j)
+    c.lineTo(cols - 0.09, j)
+  }
+  c.stroke()
+
+  // Crisp glowing corner L-brackets framing the active battlefield
+  const m = 0.1
+  const bl = 0.45
+  c.strokeStyle = 'rgba(46, 234, 255, 0.56)'
+  c.lineWidth = 0.036
+  c.beginPath()
+  c.moveTo(m, m + bl); c.lineTo(m, m); c.lineTo(m + bl, m)
+  c.moveTo(cols - m - bl, m); c.lineTo(cols - m, m); c.lineTo(cols - m, m + bl)
+  c.moveTo(m, rows - m - bl); c.lineTo(m, rows - m); c.lineTo(m + bl, rows - m)
+  c.moveTo(cols - m - bl, rows - m); c.lineTo(cols - m, rows - m); c.lineTo(cols - m, rows - m - bl)
+  c.stroke()
+
+  c.restore()
+}
+
 export function drawCyberPathway(c: CanvasRenderingContext2D, opts: CyberPathwayOptions): void {
   const { routes, timeSec, activeEnemies } = opts
   const flowSpeed = activeEnemies > 0 ? 2.15 : 1.1

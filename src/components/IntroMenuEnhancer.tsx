@@ -209,37 +209,6 @@ function buildIncidentSvg(value: string): string {
   </svg>`
 }
 
-function createPadlockEmblem(): HTMLSpanElement {
-  const wrap = document.createElement('span')
-  wrap.className = 'intro-emblem'
-  wrap.setAttribute('aria-hidden', 'true')
-  wrap.innerHTML = `
-    <svg viewBox="0 0 112 112" class="intro-emblem-svg">
-      <defs>
-        <radialGradient id="emblemGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#19eeff" stop-opacity="0.34" />
-          <stop offset="68%" stop-color="#00b7ff" stop-opacity="0.12" />
-          <stop offset="100%" stop-color="#00b7ff" stop-opacity="0" />
-        </radialGradient>
-        <linearGradient id="lockGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#48f5ff" />
-          <stop offset="100%" stop-color="#00c7ee" />
-        </linearGradient>
-      </defs>
-      <circle cx="56" cy="56" r="54" fill="url(#emblemGlow)" />
-      <circle cx="56" cy="56" r="46" fill="#041528" stroke="rgba(42, 234, 255, 0.35)" stroke-width="1.6" />
-      <circle cx="56" cy="56" r="41" fill="none" stroke="#18e7ff" stroke-width="3.2" stroke-dasharray="58 14 26 14 48 16" stroke-linecap="round" />
-      <circle cx="56" cy="56" r="33.5" fill="#07223e" stroke="rgba(50, 232, 255, 0.65)" stroke-width="1.4" />
-      <path d="M35 45 C35 34, 77 34, 77 45 L77 62 C77 77, 56 85, 56 85 C56 85, 35 77, 35 62 Z" fill="rgba(0, 174, 224, 0.22)" />
-      <path d="M46 50 V43.5 C46 37.8 50.4 33.5 56 33.5 C61.6 33.5 66 37.8 66 43.5 V50" fill="none" stroke="url(#lockGrad)" stroke-width="4.6" stroke-linecap="round" />
-      <rect x="40.5" y="49" width="31" height="24" rx="4.5" fill="url(#lockGrad)" />
-      <circle cx="56" cy="58.5" r="3.4" fill="#041528" />
-      <path d="M54.3 60.5 L57.7 60.5 L58.4 67 L53.6 67 Z" fill="#041528" />
-    </svg>
-  `
-  return wrap
-}
-
 function createWingSvg(direction: 'left' | 'right'): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', '0 0 28 52')
@@ -297,16 +266,7 @@ export default function IntroMenuEnhancer({ activeKey = 'default' }: IntroMenuEn
     const createdNodes: Element[] = []
     const ac = new AbortController()
 
-    // 1. Cyber padlock orbital emblem beside brand title
-    const brand = intro.querySelector('.intro-brand')
-    if (brand && !brand.querySelector('.intro-emblem')) {
-      const emblem = createPadlockEmblem()
-      brand.insertBefore(emblem, brand.firstChild)
-      brand.classList.add('has-cyber-emblem')
-      createdNodes.push(emblem)
-    }
-
-    // 2. Flanking chevron brackets around Begin Shift CTA
+    // 1. Flanking chevron brackets around Begin Shift CTA
     const beginBtn = intro.querySelector('#btn-begin')
     const introCta = intro.querySelector('.intro-cta')
     if (beginBtn && introCta && !introCta.querySelector('.begin-wing')) {
@@ -318,7 +278,7 @@ export default function IntroMenuEnhancer({ activeKey = 'default' }: IntroMenuEn
       createdNodes.push(leftWing, rightWing)
     }
 
-    // 3. Rich keyboard shortcut pills bar
+    // 2. Rich keyboard shortcut pills bar
     const keysEl = intro.querySelector('.keys')
     if (keysEl && !keysEl.parentElement?.querySelector('.intro-keys-rich')) {
       const richKeys = createRichKeysBlock()
@@ -327,7 +287,7 @@ export default function IntroMenuEnhancer({ activeKey = 'default' }: IntroMenuEn
       createdNodes.push(richKeys)
     }
 
-    // 4. Select visual adornments (minimap, difficulty bars, mode star, loadout badge, incident icon)
+    // 3. Select visual adornments (minimap, difficulty bars, mode star, loadout badge, incident icon)
     const selectDefs = [
       { id: 'map-select', kind: 'map' as const },
       { id: 'difficulty-select', kind: 'difficulty' as const },
@@ -399,7 +359,6 @@ export default function IntroMenuEnhancer({ activeKey = 'default' }: IntroMenuEn
     return () => {
       window.cancelAnimationFrame(rafId)
       ac.abort()
-      brand?.classList.remove('has-cyber-emblem')
       introCta?.classList.remove('has-wings')
       keysEl?.classList.remove('intro-keys-hidden')
       for (const node of createdNodes) {
