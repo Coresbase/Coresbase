@@ -1,4 +1,4 @@
-import { getEnemySpriteUrl, getLoadedSprite, getProjectileSpriteSpec, getTowerSpriteUrl } from './uiAssets'
+import { BURST_FX_URLS, type BurstFxKind, getEnemySpriteUrl, getLoadedSprite, getProjectileSpriteSpec, getTowerSpriteUrl } from './uiAssets'
 
 export interface DrawTowerAnimatedOptions {
   type: string
@@ -59,6 +59,36 @@ export interface DetailedEnemyLike {
   vuln?: number
   adaptedType?: string | null
   id?: number
+  dirX?: number
+  dirY?: number
+}
+
+export interface SpriteBurstLike {
+  fxKind: BurstFxKind
+  x: number
+  y: number
+  size: number
+  life: number
+  max: number
+  rot?: number
+}
+
+export interface CyberPathwayRoute {
+  id: string
+  waypoints: ReadonlyArray<readonly [number, number]>
+}
+
+export interface CyberPathwayOptions {
+  routes: readonly CyberPathwayRoute[]
+  timeSec: number
+  activeEnemies: number
+  cols: number
+  rows: number
+  laneColor: string
+  lineColor: string
+  defColor: string
+  threatColor: string
+  coreColor: string
 }
 
 function roundedRectPath(
@@ -122,6 +152,7 @@ const TOWER_ACCENTS: Record<string, { primary: string; secondary: string }> = {
   patchserver: { primary: '#4ec9ff', secondary: '#ffd166' },
   vault: { primary: '#ffd166', secondary: '#73e2d2' },
   hunter: { primary: '#ff3b3b', secondary: '#ffd166' },
+  forensics: { primary: '#57e8ff', secondary: '#ffd166' },
 }
 
 export function drawTowerSpriteAnimated(
@@ -623,6 +654,26 @@ export function drawTowerSpriteAnimated(
         c.stroke()
         c.restore()
       }
+    } else if (type === 'forensics') {
+      const waveCount = tier >= 3 ? 2 : 1
+      for (let w = 0; w < waveCount; w++) {
+        const ph = (timeSec * (0.68 + tier * 0.16) + w * 0.5 + seed * 0.12) % 1
+        c.strokeStyle = w === 1 && tier >= 3 ? '#ffd166' : '#5ce8ff'
+        c.lineWidth = 0.024 + tier * 0.004
+        c.globalAlpha = (1 - ph) * (0.55 + tier * 0.08)
+        c.beginPath()
+        c.ellipse(0, -0.14, 0.12 + ph * (0.3 + tier * 0.05), 0.06 + ph * 0.11, 0, 0, Math.PI * 2)
+        c.stroke()
+      }
+      const prismGlow = c.createRadialGradient(0, -0.15, 0.01, 0, -0.15, 0.18 + tier * 0.03)
+      prismGlow.addColorStop(0, tier >= 3 ? 'rgba(255, 240, 175, 0.95)' : 'rgba(130, 245, 255, 0.95)')
+      prismGlow.addColorStop(0.6, 'rgba(60, 210, 255, 0.42)')
+      prismGlow.addColorStop(1, 'rgba(0,0,0,0)')
+      c.globalAlpha = 0.34 + tier * 0.1 + 0.24 * pulse
+      c.fillStyle = prismGlow
+      c.beginPath()
+      c.arc(0, -0.15, 0.18 + tier * 0.03, 0, Math.PI * 2)
+      c.fill()
     }
 
     // Level 3 orbiting apex sentinel nodes (3 nodes if specialized, 2 if unbranched Lv 3)
@@ -949,12 +1000,212 @@ export function drawAnimatedProjectile(
   c.restore()
 }
 
+export function drawSpriteBurst(c: CanvasRenderingContext2D, p: SpriteBurstLike): void {
+  const img = getLoadedSprite(BURST_FX_URLS[p.fxKind])
+  const t = 1 - Math.max(0, Math.min(1, p.life / p.max))
+  const alpha = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8)
+  const scale = 0.55 + Math.sin(t * Math.PI * 0.5) * 0.72
+  const sz = p.size * scale
+
+  c.save()
+  c.translate(p.x, p.y)
+  if (p.rot) c.rotate(p.rot)
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha = alpha * 0.94
+  if (img) {
+    drawContained(c, img, 0, 0, sz)
+  } else {
+    c.strokeStyle = p.fxKind.startsWith('frost') ? '#73e2d2' : p.fxKind.startsWith('arcane') ? '#d884ff' : '#ff9b47'
+    c.lineWidth = 0.045
+    c.beginPath()
+    c.arc(0, 0, sz * 0.42, 0, Math.PI * 2)
+    c.stroke()
+  }
+  c.restore()
+}
+
+export function drawCyberPathway(c: CanvasRenderingContext2D, opts: CyberPathwayOptions): void {
+  const { routes, timeSec, activeEnemies } = opts
+  const flowSpeed = activeEnemies > 0 ? 2.15 : 1.1
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * (activeEnemies > 0 ? 4.2 : 2.1))
+
+  c.save()
+  c.lineCap = 'round'
+  c.lineJoin = 'round'
+
+  for (let routeIndex = 0; routeIndex < routes.length; routeIndex++) {
+    const waypoints = routes[routeIndex].waypoints
+    if (waypoints.length < 2) continue
+
+    const tracePolyline = () => {
+      c.beginPath()
+      for (let i = 0; i < waypoints.length; i++) {
+        if (i === 0) c.moveTo(waypoints[i][0], waypoints[i][1])
+        else c.lineTo(waypoints[i][0], waypoints[i][1])
+      }
+    }
+
+    // 1. Deep obsidian outer trench bed
+    tracePolyline()
+    c.strokeStyle = '#07111e'
+    c.lineWidth = 0.96
+    c.stroke()
+
+    // 2. Crisp cyber circuit rail bezel
+    tracePolyline()
+    c.strokeStyle = activeEnemies > 0 ? 'rgba(68, 212, 255, 0.34)' : 'rgba(56, 152, 206, 0.25)'
+    c.lineWidth = 0.84
+    c.stroke()
+
+    // 3. Recessed PCB conduit track fill
+    tracePolyline()
+    c.strokeStyle = '#122238'
+    c.lineWidth = 0.72
+    c.stroke()
+
+    // 4. Twin cybernetic inner sub-traces (dashed low-glow hardware lanes)
+    tracePolyline()
+    c.strokeStyle = 'rgba(115, 226, 210, 0.14)'
+    c.lineWidth = 0.34
+    c.setLineDash([0.32, 0.22])
+    c.lineDashOffset = -timeSec * flowSpeed * 0.55
+    c.stroke()
+    c.setLineDash([])
+
+    // 5. Electric centerline conduit trace
+    tracePolyline()
+    c.strokeStyle = activeEnemies > 0
+      ? `rgba(88, 232, 255, ${0.26 + 0.14 * pulse})`
+      : 'rgba(88, 210, 240, 0.22)'
+    c.lineWidth = 0.036
+    c.stroke()
+
+    // 6. PCB corner via junctions + subtle outer circuit spurs at each turn
+    for (let wi = 1; wi < waypoints.length - 1; wi++) {
+      const [vx, vy] = waypoints[wi]
+      c.save()
+      c.fillStyle = '#0a182b'
+      c.strokeStyle = 'rgba(92, 225, 255, 0.42)'
+      c.lineWidth = 0.025
+      regularPolygonPath(c, vx, vy, 0.19, 8, Math.PI / 8)
+      c.fill()
+      c.stroke()
+
+      c.fillStyle = activeEnemies > 0 ? '#6ef3ff' : '#3fb5d8'
+      c.globalAlpha = 0.55 + 0.35 * pulse
+      c.beginPath()
+      c.arc(vx, vy, 0.055, 0, Math.PI * 2)
+      c.fill()
+      c.restore()
+    }
+
+    // 7. Directional cyber data packets & glowing chevrons gliding toward the Core
+    let totalLen = 0
+    const segs: { x0: number; y0: number; dx: number; dy: number; len: number; start: number }[] = []
+    for (let wi = 0; wi < waypoints.length - 1; wi++) {
+      const x0 = waypoints[wi][0]
+      const y0 = waypoints[wi][1]
+      const dx = waypoints[wi + 1][0] - x0
+      const dy = waypoints[wi + 1][1] - y0
+      const len = Math.hypot(dx, dy)
+      if (len > 0) {
+        segs.push({ x0, y0, dx: dx / len, dy: dy / len, len, start: totalLen })
+        totalLen += len
+      }
+    }
+
+    if (totalLen > 0) {
+      const spacing = 1.65
+      const offset = (timeSec * flowSpeed) % spacing
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      for (let d = offset; d < totalLen - 0.2; d += spacing) {
+        let seg = segs[segs.length - 1]
+        for (let s = 0; s < segs.length; s++) {
+          if (d <= segs[s].start + segs[s].len) {
+            seg = segs[s]
+            break
+          }
+        }
+        const local = d - seg.start
+        const px = seg.x0 + seg.dx * local
+        const py = seg.y0 + seg.dy * local
+        const ang = Math.atan2(seg.dy, seg.dx)
+
+        c.save()
+        c.translate(px, py)
+        c.rotate(ang)
+
+        // Glowing trailing micro-packet streak
+        const grad = c.createLinearGradient(-0.28, 0, 0.08, 0)
+        grad.addColorStop(0, 'rgba(0,0,0,0)')
+        grad.addColorStop(0.65, activeEnemies > 0 ? 'rgba(255, 118, 128, 0.45)' : 'rgba(82, 232, 255, 0.35)')
+        grad.addColorStop(1, activeEnemies > 0 ? 'rgba(255, 224, 150, 0.85)' : 'rgba(155, 248, 255, 0.85)')
+        c.strokeStyle = grad
+        c.lineWidth = 0.055
+        c.beginPath()
+        c.moveTo(-0.28, 0)
+        c.lineTo(0.05, 0)
+        c.stroke()
+
+        // Crisp directional cyber chevron
+        c.strokeStyle = activeEnemies > 0 ? 'rgba(255, 214, 130, 0.85)' : 'rgba(130, 245, 255, 0.78)'
+        c.lineWidth = 0.032
+        c.beginPath()
+        c.moveTo(-0.07, -0.09)
+        c.lineTo(0.06, 0)
+        c.lineTo(-0.07, 0.09)
+        c.stroke()
+        c.restore()
+      }
+      c.restore()
+    }
+
+    // 8. Internet Breach Entry Portal at route start
+    const [ex, ey] = waypoints[0]
+    const portalX = Math.max(0.36, ex)
+    const portalY = ey
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    const portalGrad = c.createRadialGradient(portalX, portalY, 0.02, portalX, portalY, 0.46)
+    portalGrad.addColorStop(0, activeEnemies > 0 ? 'rgba(255, 92, 116, 0.75)' : 'rgba(255, 110, 128, 0.48)')
+    portalGrad.addColorStop(0.55, 'rgba(87, 232, 255, 0.24)')
+    portalGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    c.fillStyle = portalGrad
+    c.beginPath()
+    c.arc(portalX, portalY, 0.46, 0, Math.PI * 2)
+    c.fill()
+
+    const rot = timeSec * 1.9 + routeIndex * 1.2
+    c.strokeStyle = activeEnemies > 0 ? '#ff6b7c' : '#57e8ff'
+    c.lineWidth = 0.03
+    c.globalAlpha = 0.72
+    c.beginPath()
+    c.arc(portalX, portalY, 0.28, rot, rot + 1.5)
+    c.stroke()
+    c.beginPath()
+    c.arc(portalX, portalY, 0.28, rot + Math.PI, rot + Math.PI + 1.5)
+    c.stroke()
+    c.restore()
+  }
+
+  c.restore()
+}
+
 const ENEMY_SPRITE_SIZE: Record<string, number> = {
-  botnet: 0.44,
-  phish: 0.58,
-  zeroday: 0.60,
-  malware: 0.68,
-  ransomware: 0.94,
+  wormling: 0.40,
+  botnet: 0.46,
+  ddos: 0.60,
+  phish: 0.60,
+  zeroday: 0.62,
+  phishingkit: 0.64,
+  insider: 0.68,
+  worm: 0.70,
+  malware: 0.72,
+  rootkit: 0.76,
+  herder: 0.96,
+  apt: 0.98,
+  ransomware: 1.00,
 }
 
 export function drawDetailedEnemy(
@@ -968,6 +1219,10 @@ export function drawDetailedEnemy(
   const hit = (e.hitFlash || 0) > 0
   const seed = (e.id || 1) * 1.37
   const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5 + seed)
+  const liveAnim = timeSec > 0
+  const dirLen = Math.hypot(e.dirX || 0, e.dirY || 0)
+  const dirX = dirLen > 0.001 ? (e.dirX || 0) / dirLen : 1
+  const dirY = dirLen > 0.001 ? (e.dirY || 0) / dirLen : 0
 
   c.save()
   c.translate(e.x, e.y)
@@ -977,25 +1232,25 @@ export function drawDetailedEnemy(
       c.save()
       c.strokeStyle = '#39ff7a'
       c.lineWidth = 0.025
-      c.globalAlpha = 0.55
+      c.globalAlpha = 0.58
       c.setLineDash([0.07, 0.06])
-      c.lineDashOffset = -timeSec * 0.4
+      c.lineDashOffset = -timeSec * 0.45
       c.beginPath()
-      c.arc(0, 0, 0.29, 0, Math.PI * 2)
+      c.arc(0, 0, 0.30, 0, Math.PI * 2)
       c.stroke()
       c.restore()
     }
     if ((e.vuln || 1) > 1.01) {
       c.save()
       c.strokeStyle = '#ffd166'
-      c.lineWidth = 0.025
-      c.globalAlpha = 0.72
-      const a = timeSec * 1.8
+      c.lineWidth = 0.026
+      c.globalAlpha = 0.78
+      const a = timeSec * 1.9
       c.beginPath()
       for (let i = 0; i < 4; i++) {
         const ang = a + (i * Math.PI) / 2
         c.moveTo(Math.cos(ang) * 0.24, Math.sin(ang) * 0.24)
-        c.lineTo(Math.cos(ang) * 0.34, Math.sin(ang) * 0.34)
+        c.lineTo(Math.cos(ang) * 0.36, Math.sin(ang) * 0.36)
       }
       c.stroke()
       c.restore()
@@ -1005,10 +1260,29 @@ export function drawDetailedEnemy(
   c.globalAlpha = ghost ? 0.16 : 1
   const mainFill = hit ? '#ffffff' : col
 
-  if (!ghost) {
-    c.fillStyle = 'rgba(0, 0, 0, 0.38)'
+  // Cyber pathway ground slipstream wake (connects enemies visually to the data highway)
+  if (!ghost && liveAnim && dirLen > 0.001) {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    const wakeLen = e.type === 'phish' || e.type === 'worm' ? 0.46 : 0.32
+    const wakeGrad = c.createLinearGradient(0, 0.06, -dirX * wakeLen, 0.06 - dirY * wakeLen)
+    wakeGrad.addColorStop(0, col)
+    wakeGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    c.globalAlpha = 0.34 + 0.16 * pulse
+    c.strokeStyle = wakeGrad
+    c.lineWidth = e.type === 'ransomware' || e.type === 'herder' || e.type === 'apt' ? 0.16 : 0.09
+    c.lineCap = 'round'
     c.beginPath()
-    c.ellipse(0, 0.16, 0.22, 0.1, 0, 0, Math.PI * 2)
+    c.moveTo(0, 0.06)
+    c.lineTo(-dirX * wakeLen, 0.06 - dirY * wakeLen)
+    c.stroke()
+    c.restore()
+  }
+
+  if (!ghost) {
+    c.fillStyle = 'rgba(0, 0, 0, 0.4)'
+    c.beginPath()
+    c.ellipse(0, 0.17, 0.23, 0.1, 0, 0, Math.PI * 2)
     c.fill()
   }
 
@@ -1016,7 +1290,6 @@ export function drawDetailedEnemy(
   c.lineCap = 'round'
 
   const hpRatio = e.maxHp > 0 ? e.hp / e.maxHp : 1
-  const liveAnim = timeSec > 0
   let useAlternateMode = false
   if (e.type === 'zeroday') {
     useAlternateMode = ghost
@@ -1033,41 +1306,100 @@ export function drawDetailedEnemy(
   )
   if (enemySprite) {
     const baseSize = ENEMY_SPRITE_SIZE[e.type] || 0.62
-    const isBoss = e.type === 'ransomware'
-    const isEnraged = isBoss && useAlternateMode
-    const bobSpeed = isEnraged ? 5.2 : isBoss ? 3.2 : e.type === 'phish' ? 7.4 : 5.4
-    const bobAmp = e.type === 'zeroday' ? 0.032 : e.type === 'phish' ? 0.028 : 0.022
+    const isBoss = e.type === 'ransomware' || e.type === 'herder' || e.type === 'apt'
+    const isEnraged = e.type === 'ransomware' && useAlternateMode
+    const bobSpeed = isEnraged ? 5.2 : isBoss ? 3.2 : e.type === 'phish' ? 7.4 : e.type === 'ddos' ? 9.5 : 5.4
+    const bobAmp = e.type === 'zeroday' ? 0.036 : e.type === 'phish' ? 0.028 : e.type === 'ddos' ? 0.032 : 0.022
     const bobY = liveAnim ? Math.sin(timeSec * bobSpeed + seed) * bobAmp : 0
-    const breath = liveAnim ? 1 + Math.sin(timeSec * (isEnraged ? 6.5 : 4.6) + seed) * (isEnraged ? 0.055 : 0.04) : 1
+    const bobX = liveAnim && e.type === 'ddos' ? Math.cos(timeSec * 11.2 + seed) * 0.025 : 0
+    const breath = liveAnim ? 1 + Math.sin(timeSec * (isEnraged ? 6.5 : 4.8) + seed) * (isEnraged ? 0.06 : 0.04) : 1
     const rot = liveAnim
       ? isBoss
-        ? Math.sin(timeSec * (isEnraged ? 3.4 : 1.8) + seed) * (isEnraged ? 0.1 : 0.06)
-        : e.type === 'phish'
-          ? Math.sin(timeSec * 7.5 + seed) * 0.07
-          : 0
+        ? Math.sin(timeSec * (isEnraged ? 3.4 : 1.9) + seed) * (isEnraged ? 0.1 : 0.05)
+        : e.type === 'phish' || e.type === 'worm'
+          ? Math.sin(timeSec * 7.5 + seed) * 0.08
+          : e.type === 'ddos'
+            ? Math.sin(timeSec * 12 + seed) * 0.14
+            : 0
       : 0
 
     if (e.type === 'zeroday' && ghost) {
       c.globalAlpha = 0.42 + 0.12 * pulse
     }
 
-    if ((isBoss || (e.type === 'zeroday' && !ghost) || (e.type === 'botnet' && useAlternateMode)) && !ghost) {
+    // Archetype-specific cyber pathway VFX overlays & auras
+    if (!ghost && liveAnim) {
       c.save()
       c.globalCompositeOperation = 'lighter'
-      const aura = c.createRadialGradient(0, bobY, 0.04, 0, bobY, baseSize * (isEnraged ? 0.72 : 0.58))
-      aura.addColorStop(0, isEnraged ? '#ff6a2b' : col)
-      aura.addColorStop(1, 'rgba(0,0,0,0)')
-      c.globalAlpha = (isEnraged ? 0.42 : 0.24) + 0.18 * pulse
-      c.fillStyle = aura
-      c.beginPath()
-      c.arc(0, bobY, baseSize * (isEnraged ? 0.72 : 0.58), 0, Math.PI * 2)
-      c.fill()
+
+      if (e.type === 'rootkit') {
+        // Nanite repair pulse wave showing AoE enemy heal aura
+        const hPhase = (timeSec * 0.72 + seed * 0.15) % 1
+        c.strokeStyle = '#38ffd2'
+        c.lineWidth = 0.024
+        c.globalAlpha = (1 - hPhase) * 0.58
+        c.beginPath()
+        c.arc(0, 0.04, 0.24 + hPhase * 0.85, 0, Math.PI * 2)
+        c.stroke()
+      } else if (e.type === 'apt') {
+        // Adaptive holographic hex shield tinted to current adapted defense
+        const adaptCol = e.adaptedType ? (TOWER_ACCENTS[e.adaptedType]?.primary || '#d3a6ff') : '#d3a6ff'
+        c.strokeStyle = adaptCol
+        c.lineWidth = 0.028
+        c.globalAlpha = 0.58 + 0.24 * pulse
+        regularPolygonPath(c, 0, bobY, baseSize * 0.52, 6, timeSec * 1.4 + seed)
+        c.stroke()
+      } else if (e.type === 'herder') {
+        // Orbiting C2 uplink nodes
+        const hOrbit = timeSec * 2.4 + seed
+        for (let k = 0; k < 3; k++) {
+          const ka = hOrbit + (k * Math.PI * 2) / 3
+          c.fillStyle = k === 0 ? '#ffd166' : '#ff6b52'
+          c.globalAlpha = 0.85
+          c.beginPath()
+          c.arc(Math.cos(ka) * 0.44, bobY + Math.sin(ka) * 0.28, 0.038, 0, Math.PI * 2)
+          c.fill()
+        }
+      } else if (e.type === 'phishingkit') {
+        // Flickering violet EMP interference halo
+        c.strokeStyle = '#b978ff'
+        c.lineWidth = 0.024
+        c.setLineDash([0.08, 0.07])
+        c.lineDashOffset = -timeSec * 0.7
+        c.globalAlpha = 0.45 + 0.3 * pulse
+        c.beginPath()
+        c.arc(0, bobY, 0.36, 0, Math.PI * 2)
+        c.stroke()
+        c.setLineDash([])
+      } else if (e.type === 'insider') {
+        // Dual identity ring flashing cyan -> magenta spoof
+        c.strokeStyle = Math.sin(timeSec * 6 + seed) > 0 ? '#57e8ff' : '#ff5ac8'
+        c.lineWidth = 0.022
+        c.globalAlpha = 0.56
+        c.beginPath()
+        c.ellipse(0, 0.08, 0.32, 0.16, 0, 0, Math.PI * 2)
+        c.stroke()
+      }
+
+      if (isBoss || (e.type === 'zeroday' && !ghost) || (e.type === 'botnet' && useAlternateMode)) {
+        const aura = c.createRadialGradient(0, bobY, 0.04, 0, bobY, baseSize * (isEnraged ? 0.74 : 0.6))
+        aura.addColorStop(0, isEnraged ? '#ff6a2b' : col)
+        aura.addColorStop(1, 'rgba(0,0,0,0)')
+        c.globalAlpha = (isEnraged ? 0.44 : 0.24) + 0.18 * pulse
+        c.fillStyle = aura
+        c.beginPath()
+        c.arc(0, bobY, baseSize * (isEnraged ? 0.74 : 0.6), 0, Math.PI * 2)
+        c.fill()
+      }
       c.restore()
     }
 
     c.save()
-    c.translate(0, bobY)
+    c.translate(bobX, bobY)
     if (rot) c.rotate(rot)
+    if (dirX < -0.25 && (e.type === 'worm' || e.type === 'phish' || e.type === 'insider')) {
+      c.scale(-1, 1)
+    }
     drawContained(c, enemySprite, 0, 0, baseSize * breath)
     if (hit) {
       c.globalCompositeOperation = 'lighter'

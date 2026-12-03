@@ -5,8 +5,24 @@ import { getMap } from './maps'
 import { exportSave, loadSave, type SaveData } from './save'
 import { readLocalLeaderboard, recordEndlessScore } from './scoreboard'
 import { INCIDENT_BY_ID, LOADOUT_BY_ID } from './runOptions'
-import { CORE_SPRITE_URL, getEnemySpriteUrl, getLoadedSprite, getTowerSpriteUrl, onSpriteAssetLoaded, preloadGameSprites } from './uiAssets'
-import { drawAnimatedProjectile, drawCoreSpriteAnimated, drawDetailedEnemy, drawTowerSpriteAnimated } from './spriteAnimations'
+import {
+  CORE_SPRITE_URL,
+  ICON_PLUS_URL,
+  ICON_STAR_URL,
+  getEnemySpriteUrl,
+  getLoadedSprite,
+  getTowerSpriteUrl,
+  onSpriteAssetLoaded,
+  preloadGameSprites,
+} from './uiAssets'
+import {
+  drawAnimatedProjectile,
+  drawCoreSpriteAnimated,
+  drawCyberPathway,
+  drawDetailedEnemy,
+  drawSpriteBurst,
+  drawTowerSpriteAnimated,
+} from './spriteAnimations'
 import type { CompletedRun, CertificationUnlockId } from './certification'
 
 /* Perimeter: renderer, input and DOM panels. Reads state from PerimeterCore.Game; never changes rules. */
@@ -302,7 +318,20 @@ export function mountGame(
 
   function drawEnemy(c, e, timeSec) {
     const col = ENEMY_COLOR[e.type];
-    drawDetailedEnemy(c, e, timeSec || 0, col, C.bg);
+    let dirX = 1;
+    let dirY = 0;
+    if (e.detour) {
+      const tx = e.detour.phase === 'to-decoy' ? e.detour.x : e.detour.returnX;
+      const ty = e.detour.phase === 'to-decoy' ? e.detour.y : e.detour.returnY;
+      dirX = tx - e.x;
+      dirY = ty - e.y;
+    } else if (typeof e.routeId === 'string' && typeof e.dist === 'number') {
+      const p0 = g.pathPosition(e.routeId, Math.max(0, e.dist - 0.14));
+      const p1 = g.pathPosition(e.routeId, e.dist + 0.14);
+      dirX = p1.x - p0.x;
+      dirY = p1.y - p0.y;
+    }
+    drawDetailedEnemy(c, { ...e, dirX: dirX, dirY: dirY }, timeSec || 0, col, C.bg);
   }
 
   /* ---------- particles ---------- */
@@ -312,6 +341,19 @@ export function mountGame(
       const s = speed * (0.4 + Math.random() * 0.8);
       particles.push({ k: 'dot', x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.45, max: 0.45, col: col, sz: 0.04 + Math.random() * 0.03 });
     }
+  }
+  function burstSprite(x, y, fxKind, size, life, rot) {
+    if (particles.length >= 420) return;
+    particles.push({
+      k: 'spriteBurst',
+      x: x,
+      y: y,
+      fxKind: fxKind,
+      size: size || 0.72,
+      life: life || 0.34,
+      max: life || 0.34,
+      rot: rot || 0,
+    });
   }
   function ring(x, y, r, col) { particles.push({ k: 'ring', x: x, y: y, r: r, life: 0.35, max: 0.35, col: col }); }
   function beam(x, y, col) { particles.push({ k: 'beam', x: x, y: y, life: 0.55, max: 0.55, col: col }); }
@@ -339,7 +381,7 @@ export function mountGame(
   }
 
   /* ---------- board render ---------- */
-  function render(t) {
+  function render() {
     const c = ctx;
     let i, j, e, tw;
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -356,30 +398,26 @@ export function mountGame(
     for (j = 0; j <= g.map.rows; j++) { c.moveTo(0, j); c.lineTo(g.map.cols, j); }
     c.stroke();
 
-    // lane
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.beginPath();
+    const activeTime = reduceMotionQuery && reduceMotionQuery.matches ? 0 : animTime;
+
+    // cyber pathway
+    drawCyberPathway(c, {
+      routes: g.map.routes,
+      timeSec: activeTime,
+      activeEnemies: g.enemies.length,
+      cols: g.map.cols,
+      rows: g.map.rows,
+      laneColor: C.lane,
+      lineColor: C.line,
+      defColor: C.def,
+      threatColor: C.threat,
+      coreColor: C.core,
+    });
     for (let routeIndex = 0; routeIndex < g.map.routes.length; routeIndex++) {
       const waypoints = g.map.routes[routeIndex].waypoints;
-      c.strokeStyle = C.lane;
-      c.lineWidth = 0.92;
-      c.beginPath();
-      for (i = 0; i < waypoints.length; i++) {
-        if (i === 0) c.moveTo(waypoints[i][0], waypoints[i][1]);
-        else c.lineTo(waypoints[i][0], waypoints[i][1]);
-      }
-      c.stroke();
-      c.strokeStyle = C.line;
-      c.lineWidth = 0.03;
-      c.setLineDash([0.16, 0.34]);
-      c.lineDashOffset = -(t || 0) * 0.0006;
-      c.stroke();
-      c.setLineDash([]);
       label(c, routeIndex === 0 && g.map.routes.length === 1 ? 'INTERNET' : g.map.routes[routeIndex].id.toUpperCase() + ' ENTRY',
-        0.12, waypoints[0][1] - 0.34, 0.15, C.muted);
+        0.12, waypoints[0][1] - 0.38, 0.145, C.muted);
     }
-    c.lineCap = 'butt';
 
     for (i = 0; i < g.enemies.length; i++) {
       e = g.enemies[i];
@@ -418,7 +456,6 @@ export function mountGame(
     const cc = g.map.coreCell;
     const flash = ui.coreFlash > 0;
     const coreImg = getLoadedSprite(CORE_SPRITE_URL);
-    const activeTime = reduceMotionQuery && reduceMotionQuery.matches ? 0 : animTime;
     if (coreImg) {
       drawCoreSpriteAnimated(c, {
         img: coreImg,
@@ -541,6 +578,8 @@ export function mountGame(
         c.moveTo(p.x, p.y);
         c.lineTo(p.x - p.vx * p.life * 0.35, p.y - p.vy * p.life * 0.35);
         c.stroke();
+      } else if (p.k === 'spriteBurst') {
+        drawSpriteBurst(c, p);
       } else {
         label(c, p.text, p.x, p.y, 0.22, p.col, 'center');
       }
@@ -549,10 +588,9 @@ export function mountGame(
 
     if (ui.paused && ui.started) {
       c.fillStyle = C.bg;
-      c.globalAlpha = 0.6;
+      c.globalAlpha = 0.52;
       c.fillRect(0, 0, g.map.cols, g.map.rows);
       c.globalAlpha = 1;
-      label(c, 'PAUSED', g.map.cols / 2, g.map.rows / 2, 0.7, C.text, 'center');
     }
   }
   function ring2(c, x, y, r, col) {
@@ -683,7 +721,7 @@ export function mountGame(
     const branches = P.BRANCHES[tower.type];
     if (!branches || tower.level < P.MAX_LEVEL) return '';
     if (tower.branch) {
-      return '<p class="branch-choice">Specialty: ' + branches[tower.branch] + '</p>';
+      return '<p class="branch-choice"><img class="hud-img-icon-sm" src="' + ICON_STAR_URL + '" alt="" aria-hidden="true" decoding="async" /> Specialty: ' + branches[tower.branch] + '</p>';
     }
     return '<div class="branch-choice">' +
       '<button type="button" class="btn" data-branch="alpha">α ' + branches.alpha + '</button>' +
@@ -706,6 +744,7 @@ export function mountGame(
       const canUp = upCost !== null && g.money >= upCost && g.state !== 'won' && g.state !== 'lost';
       const spriteUrl = getTowerSpriteUrl(tw.type, tw.level);
       const branchCls = tw.branch ? ' branch-' + tw.branch : '';
+      const upIcon = upCost === null ? ICON_STAR_URL : ICON_PLUS_URL;
       html = '<div class="box-header"><h2>Selected</h2><span class="lv lv-tier-' + tw.level + branchCls + '">Level ' + tw.level + '/' + P.MAX_LEVEL + (tw.branch ? ' · ' + (tw.branch === 'alpha' ? 'α' : 'β') : '') + '</span></div>' +
         '<div class="insp-name">' +
         (spriteUrl ? '<span class="insp-sprite-frame tier-' + tw.level + branchCls + '"><img class="insp-sprite" src="' + spriteUrl + '" alt="" decoding="async" /></span>' : '') +
@@ -713,7 +752,7 @@ export function mountGame(
         '<p class="insp-blurb">' + d.blurb + '</p>' + statsRows(tw.type, tw.level, true, tw.branch) +
         (g.getTowerStats(tw.type, tw.level, tw.branch).damage ? targetModeControl(tw) : '') +
         branchControl(tw) +
-        '<div class="row2"><button type="button" class="btn upgrade" data-act="upgrade"' + (canUp ? '' : ' disabled') + '>' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</button>' +
+        '<div class="row2"><button type="button" class="btn upgrade btn-with-icon" data-act="upgrade"' + (canUp ? '' : ' disabled') + '><img class="hud-img-icon-sm" src="' + upIcon + '" alt="" aria-hidden="true" decoding="async" /><span class="btn-label">' + (upCost === null ? 'Max level' : 'Upgrade $' + upCost) + '</span></button>' +
         '<button type="button" class="btn danger" data-act="sell">Sell $' + g.sellValue(tw) + '</button></div>';
     } else if (ui.sel) {
       const def = P.DEFS[ui.sel];
@@ -818,6 +857,21 @@ export function mountGame(
     const muteBtn = $('btn-mute');
     muteBtn.dataset.muted = ui.muted ? 'true' : 'false';
     setBtnText('btn-mute', ui.muted ? 'Sound off' : 'Sound on');
+
+    const pauseOpen = ui.paused && ui.started && g.state !== 'won' && g.state !== 'lost';
+    $('pause-overlay').hidden = !pauseOpen;
+    if (pauseOpen) {
+      $('pause-meta').textContent = $('hud-run').textContent;
+      $('pause-stat-wave').textContent = g.wave + '/' + waveCountLabel;
+      $('pause-stat-int').textContent = g.integrity + '/' + P.START_INTEGRITY;
+      $('pause-stat-money').textContent = '$' + g.money;
+      $('pause-stat-kills').textContent = String(g.stats.kills);
+    }
+    setBtnText('btn-pause-speed', 'Speed: ' + ui.speed + '×');
+    const pauseMuteBtn = $('btn-pause-mute');
+    pauseMuteBtn.dataset.muted = ui.muted ? 'true' : 'false';
+    setBtnText('btn-pause-mute', ui.muted ? 'Sound: Off' : 'Sound: On');
+
     const defs = document.querySelectorAll('.def');
     for (let i = 0; i < defs.length; i++) {
       const k = defs[i].getAttribute('data-def');
@@ -955,14 +1009,35 @@ export function mountGame(
     for (let i = 0; i < evs.length; i++) {
       const e = evs[i];
       switch (e.type) {
-        case 'kill':
-          ring(e.x, e.y, e.kind === 'ransomware' ? 0.85 : 0.42, ENEMY_COLOR[e.kind]);
-          burst(e.x, e.y, ENEMY_COLOR[e.kind], e.kind === 'ransomware' ? 30 : 12, 2.6);
+        case 'kill': {
+          const isBossKill = e.kind === 'ransomware' || e.kind === 'herder' || e.kind === 'apt';
+          ring(e.x, e.y, isBossKill ? 0.9 : 0.44, ENEMY_COLOR[e.kind]);
+          burst(e.x, e.y, ENEMY_COLOR[e.kind], isBossKill ? 28 : 12, 2.6);
+          if (isBossKill) {
+            burstSprite(e.x, e.y, e.kind === 'apt' ? 'arcaneMagenta' : 'fireA', 1.25, 0.44, Math.random() * Math.PI * 2);
+            burstSprite(e.x, e.y, 'fireB', 0.9, 0.32, Math.random() * Math.PI * 2);
+          } else if (e.kind === 'malware' || e.kind === 'rootkit') {
+            burstSprite(e.x, e.y, 'frostLarge', 0.92, 0.36, Math.random() * Math.PI * 2);
+          } else if (e.kind === 'zeroday' || e.kind === 'phishingkit') {
+            burstSprite(e.x, e.y, 'arcaneMagenta', 0.85, 0.35, Math.random() * Math.PI * 2);
+          } else {
+            burstSprite(e.x, e.y, 'fireSmall', 0.66, 0.28, Math.random() * Math.PI * 2);
+          }
           floater(e.x, e.y - 0.2, '+$' + e.reward, C.money);
           if (now - lastBeep > 40) { beep(520 + Math.random() * 120, 0.07, 'square', 0.03, 260); lastBeep = now; }
           break;
-        case 'hit': sparkBurst(e.x, e.y, '#ffffff', 6, 2.1); break;
-        case 'blast': ring(e.x, e.y, e.radius, C.money); beep(150, 0.18, 'sawtooth', 0.04, 60); break;
+        }
+        case 'hit':
+          if (e.kind === 'firewall') burstSprite(e.x, e.y, 'fireSmall', 0.38, 0.18, Math.random() * Math.PI * 2);
+          else if (e.kind === 'antivirus') burstSprite(e.x, e.y, 'frostA', 0.42, 0.2, Math.random() * Math.PI * 2);
+          else if (e.kind === 'hunter') burstSprite(e.x, e.y, 'fireB', 0.48, 0.22, Math.random() * Math.PI * 2);
+          sparkBurst(e.x, e.y, '#ffffff', 6, 2.1);
+          break;
+        case 'blast':
+          burstSprite(e.x, e.y, 'arcaneMagenta', Math.max(0.95, e.radius * 1.15), 0.36, Math.random() * Math.PI * 2);
+          ring(e.x, e.y, e.radius, C.money);
+          beep(150, 0.18, 'sawtooth', 0.04, 60);
+          break;
         case 'leak':
           leakMarks.push({ kind: e.kind, wave: e.wave, x: e.x, y: e.y });
           ui.shake = 0.3; ui.coreFlash = 0.5;
@@ -1017,13 +1092,21 @@ export function mountGame(
         case 'patch-selected':
           toast(e.name + ' Patch selected', 2000, 'success');
           break;
+        case 'disable':
+          burstSprite(e.x, e.y, 'arcaneMagenta', 0.8, 0.34, 0);
+          ring(e.x, e.y, 0.7, C.threat);
+          break;
         case 'divert':
           toast('Threat diverted toward a Honeypot', 1800, 'warning');
           break;
         case 'summon':
+          burstSprite(e.x, e.y, 'fireA', 0.85, 0.34, 0);
+          ring(e.x, e.y, 0.8, ENEMY_COLOR.herder);
           toast('Botnet Herder released a swarm', 1900, 'warning');
           break;
         case 'adapt':
+          burstSprite(e.x, e.y, 'arcaneMagenta', 0.78, 0.32, 0);
+          ring(e.x, e.y, 0.75, ENEMY_COLOR.apt);
           toast('APT adapted to ' + P.DEFS[e.kind].name, 2100, 'warning');
           break;
         case 'unlocked':
@@ -1226,6 +1309,18 @@ export function mountGame(
   $('btn-call-early').addEventListener('click', callWaveEarly, { signal: lifecycle.signal });
   $('btn-speed').addEventListener('click', cycleSpeed, { signal: lifecycle.signal });
   $('btn-pause').addEventListener('click', togglePause, { signal: lifecycle.signal });
+  $('btn-pause-resume').addEventListener('click', function () {
+    if (ui.paused) togglePause();
+  }, { signal: lifecycle.signal });
+  $('btn-pause-close').addEventListener('click', function () {
+    if (ui.paused) togglePause();
+  }, { signal: lifecycle.signal });
+  $('btn-pause-speed').addEventListener('click', cycleSpeed, { signal: lifecycle.signal });
+  $('btn-pause-mute').addEventListener('click', toggleMute, { signal: lifecycle.signal });
+  $('btn-pause-glossary').addEventListener('click', function () {
+    $('glossary-overlay').hidden = false;
+  }, { signal: lifecycle.signal });
+  $('btn-pause-restart').addEventListener('click', restart, { signal: lifecycle.signal });
   $('btn-mute').addEventListener('click', toggleMute, { signal: lifecycle.signal });
   $('btn-again').addEventListener('click', restart, { signal: lifecycle.signal });
   $('btn-glossary').addEventListener('click', function () {
@@ -1258,9 +1353,21 @@ export function mountGame(
     if (!ui.started) return;
     const k = ev.key;
     const idx = '1234567890'.indexOf(k);
-    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); emitPanelSync('defenses'); return; }
+    if (k.length === 1 && idx !== -1 && idx < P.DEF_ORDER.length) {
+      selectDef(P.DEF_ORDER[idx]);
+      emitPanelSync('defenses');
+      return;
+    }
     switch (k) {
-      case 'Escape': cancel(); break;
+      case 'Escape':
+        if (!$('glossary-overlay').hidden) {
+          $('glossary-overlay').hidden = true;
+        } else if (ui.sel || ui.selTower) {
+          cancel();
+        } else if (ui.paused) {
+          togglePause();
+        }
+        break;
       case ' ': ev.preventDefault(); startWave(); break;
       case 'u': case 'U': upgradeSel(); break;
       case 's': case 'S': sellSel(); break;
