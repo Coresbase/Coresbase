@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import App from '../App'
+import IntroMenuEnhancer from '../components/IntroMenuEnhancer'
 import {
   awardCertificationPoints,
   CERTIFICATION_UNLOCKS,
@@ -258,6 +259,7 @@ export default function Play() {
           onRunStarted={startRun}
           onOpenProgress={() => setProgressToolsOpen(true)}
         />
+        <IntroMenuEnhancer activeKey={`continue:${activeSave.runId}`} />
         {progressTools}
       </div>
     )
@@ -274,6 +276,7 @@ export default function Play() {
         onOpenProgress={() => setProgressToolsOpen(true)}
         unlockedContentIds={progress.certification.unlockedContentIds}
       />
+      <IntroMenuEnhancer activeKey={`new:${progress.certification.unlockedContentIds.join(',')}`} />
       {progressTools}
     </div>
   )
