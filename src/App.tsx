@@ -22,7 +22,15 @@ type AppProps = {
 
 type PanelTab = 'defenses' | 'inspector' | 'waves' | 'patches'
 
-function App({ initialSave = null, onSave, onResetSave }: AppProps) {
+function App({
+  initialSave = null,
+  onSave,
+  onResetSave,
+  onRunComplete,
+  onRunStarted,
+  onOpenProgress,
+  unlockedContentIds = [],
+}: AppProps) {
   const [drawerOpen, setDrawerOpen] = useState(true)
   const [activeTab, setActiveTab] = useState<PanelTab>('defenses')
   const [panelMeta, setPanelMeta] = useState({
@@ -31,6 +39,7 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
     patchCount: 0,
     waveNum: 1,
   })
+  const activeUnlocks = initialSave?.unlockedContentIds ?? unlockedContentIds
 
   useEffect(() => {
     const onPanelState = (ev: Event) => {
@@ -57,18 +66,6 @@ function App({ initialSave = null, onSave, onResetSave }: AppProps) {
     return () => window.removeEventListener('coresbase:panel-state', onPanelState)
   }, [])
 
-  useEffect(() => mountGame(initialSave, onSave, onResetSave), [initialSave, onSave, onResetSave])
-function App({
-  initialSave = null,
-  onSave,
-  onResetSave,
-  onRunComplete,
-  onRunStarted,
-  onOpenProgress,
-  unlockedContentIds = [],
-}: AppProps) {
-  const [drawerPinned, setDrawerPinned] = useState(false)
-  const activeUnlocks = initialSave?.unlockedContentIds ?? unlockedContentIds
   useEffect(
     () => mountGame(initialSave, onSave, onResetSave, onRunComplete, onRunStarted, activeUnlocks),
     [initialSave, onSave, onResetSave, onRunComplete, onRunStarted, activeUnlocks],
@@ -176,30 +173,12 @@ function App({
               </svg>
               <span className="btn-label">Glossary</span>
             </button>
+            {onOpenProgress && (
+              <button className="btn btn-with-icon" type="button" onClick={onOpenProgress}>
+                <span className="btn-label">Progress &amp; saves</span>
+              </button>
+            )}
           </div>
-          <button className="btn primary" id="btn-wave" type="button">
-            Start wave 1
-          </button>
-          <button className="btn call-early" id="btn-call-early" type="button" hidden>
-            Call next wave early
-          </button>
-          <button className="btn" id="btn-speed" type="button" title="Game speed (F)">
-            1×
-          </button>
-          <button className="btn" id="btn-pause" type="button" title="Pause (P)">
-            Pause
-          </button>
-          <button className="btn" id="btn-mute" type="button" title="Sound (M)">
-            Sound on
-          </button>
-          <button className="btn" id="btn-glossary" type="button">
-            Glossary
-          </button>
-          {onOpenProgress && (
-            <button className="btn" type="button" onClick={onOpenProgress}>
-              Progress &amp; saves
-            </button>
-          )}
         </div>
       </header>
 
@@ -450,7 +429,9 @@ function App({
                 <label className="span-2" htmlFor="loadout-select">
                   Loadout
                   <select id="loadout-select" defaultValue="blue-team-lead">
-                    {LOADOUTS.map((loadout) => (
+                    {LOADOUTS.filter((loadout) =>
+                      !('unlockId' in loadout) || activeUnlocks.includes(loadout.unlockId),
+                    ).map((loadout) => (
                       <option key={loadout.id} value={loadout.id}>{loadout.name}</option>
                     ))}
                   </select>
@@ -468,93 +449,6 @@ function App({
                 <p id="run-settings-note" className="hint" aria-live="polite" />
                 <p id="endless-best" className="hint" aria-live="polite" />
               </div>
-          <div className="overlay" id="intro">
-            <div className="card intro-card">
-              <section className="intro-copy">
-                <img className="intro-logo" src={netwardLogo} alt="" />
-                <h1>Coresbase</h1>
-                <p className="lede">You are the on-call security analyst.</p>
-                <p>
-                  Threats come in from the Internet and follow the lane to the Core. Build defenses
-                  on the grid beside it. If core integrity reaches zero, the shift is over. Choose a
-                  campaign difficulty or see how long you can last in Endless mode.
-                </p>
-                <ul>
-                  <li>An IDS reveals stealth threats; a Threat Hunter can hit them directly.</li>
-                  <li>Malware is armored. Antivirus hits it twice as hard.</li>
-                  <li>Sandboxes clear swarms. Rate Limiters buy time for everything else.</li>
-                </ul>
-              </section>
-              <section className="intro-options" aria-label="New shift settings">
-                <div className="run-settings">
-                  <label htmlFor="map-select">
-                    Map
-                    <select id="map-select" defaultValue={PerimeterCore.DEFAULT_MAP_ID}>
-                      {PerimeterCore.MAPS.map((map) => (
-                        <option key={map.id} value={map.id}>{map.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p id="map-description" className="hint" />
-                  <label htmlFor="difficulty-select">
-                    Difficulty
-                    <select id="difficulty-select" defaultValue="engineer">
-                      {Object.entries(PerimeterCore.DIFFICULTIES).map(([id, difficulty]) => (
-                        <option key={id} value={id}>{difficulty.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label htmlFor="mode-select">
-                    Mode
-                    <select id="mode-select" defaultValue="campaign">
-                      {Object.entries(PerimeterCore.MODES).map(([id, name]) => (
-                        <option key={id} value={id}>{name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label htmlFor="loadout-select">
-                    Loadout
-                    <select id="loadout-select" defaultValue="blue-team-lead">
-                      {LOADOUTS.filter((loadout) =>
-                        !('unlockId' in loadout) || activeUnlocks.includes(loadout.unlockId),
-                      ).map((loadout) => (
-                        <option key={loadout.id} value={loadout.id}>{loadout.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p id="loadout-description" className="hint" aria-live="polite" />
-                  <label htmlFor="incident-select">
-                    Optional incident
-                    <select id="incident-select" defaultValue="none">
-                      {INCIDENTS.map((incident) => (
-                        <option key={incident.id} value={incident.id}>{incident.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p id="incident-description" className="hint" aria-live="polite" />
-                  <p id="run-settings-note" className="hint" aria-live="polite" />
-                  <p id="endless-best" className="hint" aria-live="polite" />
-                </div>
-                <button className="btn primary" id="btn-begin" type="button">
-                  Begin shift
-                </button>
-                <p className="keys">
-                  Keys: 1–0 pick a defense · Space start wave · U upgrade · S sell · P pause · F speed
-                  · Esc cancel
-                </p>
-              </section>
-            </div>
-          </div>
-
-          <div className="overlay" id="outro" hidden>
-            <div className="card">
-              <h1 id="outro-title">Shift over</h1>
-              <p className="lede" id="outro-lede" />
-              <dl className="results" id="outro-stats" />
-              <div className="leak-log" id="leak-log" hidden />
-              <button className="btn primary" id="btn-again" type="button">
-                Start a new shift
-              </button>
             </div>
           </div>
         </div>

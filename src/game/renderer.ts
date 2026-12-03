@@ -1257,10 +1257,8 @@ export function mountGame(
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (!ui.started) return;
     const k = ev.key;
-    const idx = '123456789'.indexOf(k);
-    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); emitPanelSync('defenses'); return; }
     const idx = '1234567890'.indexOf(k);
-    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); return; }
+    if (k.length === 1 && idx !== -1) { selectDef(P.DEF_ORDER[idx]); emitPanelSync('defenses'); return; }
     switch (k) {
       case 'Escape': cancel(); break;
       case ' ': ev.preventDefault(); startWave(); break;
