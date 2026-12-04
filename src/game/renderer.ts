@@ -18,6 +18,7 @@ import {
 import {
   drawAnimatedProjectile,
   drawCoreSpriteAnimated,
+  drawCyberBattlefieldGrid,
   drawCyberPathway,
   drawDetailedEnemy,
   drawSpriteBurst,
@@ -383,7 +384,7 @@ export function mountGame(
   /* ---------- board render ---------- */
   function render() {
     const c = ctx;
-    let i, j, e, tw;
+    let i, e, tw;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = C.bg;
     c.fillRect(0, 0, cv.width, cv.height);
@@ -391,14 +392,18 @@ export function mountGame(
     const sy = ui.shake > 0 ? (Math.random() - 0.5) * 0.14 * (ui.shake / 0.3) : 0;
     c.setTransform(cs, 0, 0, cs, sx * cs, sy * cs);
 
-    c.strokeStyle = C.grid;
-    c.lineWidth = 0.02;
-    c.beginPath();
-    for (i = 0; i <= g.map.cols; i++) { c.moveTo(i, 0); c.lineTo(i, g.map.rows); }
-    for (j = 0; j <= g.map.rows; j++) { c.moveTo(0, j); c.lineTo(g.map.cols, j); }
-    c.stroke();
-
     const activeTime = reduceMotionQuery && reduceMotionQuery.matches ? 0 : animTime;
+
+    drawCyberBattlefieldGrid(c, {
+      cols: g.map.cols,
+      rows: g.map.rows,
+      coreCell: g.map.coreCell,
+      timeSec: activeTime,
+      bgColor: C.bg,
+      gridColor: C.grid,
+      defColor: C.def,
+      coreColor: C.core,
+    });
 
     // cyber pathway
     drawCyberPathway(c, {
@@ -666,7 +671,7 @@ export function mountGame(
       const spriteUrl = getTowerSpriteUrl(key, 1);
       html += '<article class="glossary-entry">' +
         (spriteUrl
-          ? '<img class="glossary-sprite" src="' + spriteUrl + '" alt="" decoding="async" />'
+          ? '<img class="glossary-sprite" src="' + spriteUrl + '" alt="" loading="lazy" decoding="async" />'
           : '<canvas class="gl" data-kind="def:' + key + '" data-s="34"></canvas>') +
         '<div><b>' + item.name + '</b><p>' + (item.fact || item.blurb) + '</p></div></article>';
     });
@@ -676,7 +681,7 @@ export function mountGame(
       const enemySpriteUrl = getEnemySpriteUrl(key);
       html += '<article class="glossary-entry">' +
         (enemySpriteUrl
-          ? '<img class="glossary-sprite" src="' + enemySpriteUrl + '" alt="" decoding="async" />'
+          ? '<img class="glossary-sprite" src="' + enemySpriteUrl + '" alt="" loading="lazy" decoding="async" />'
           : '<canvas class="gl" data-kind="foe:' + key + '" data-s="34"></canvas>') +
         '<div><b>' + item.name + '</b><p>' + (item.fact || item.note) + '</p></div></article>';
     });

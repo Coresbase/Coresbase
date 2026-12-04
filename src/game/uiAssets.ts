@@ -255,15 +255,28 @@ export function getTowerSpriteUrl(type: string, level = 1): string | null {
 
 const imageCache = new Map<string, HTMLImageElement>()
 const spriteLoadListeners = new Set<() => void>()
+let preloadStarted = false
+let notifyRaf = 0
+
+function scheduleListenerNotification(): void {
+  if (notifyRaf || spriteLoadListeners.size === 0) return
+  const flush = () => {
+    notifyRaf = 0
+    for (const cb of spriteLoadListeners) cb()
+  }
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    notifyRaf = window.requestAnimationFrame(flush)
+  } else {
+    notifyRaf = setTimeout(flush, 16) as unknown as number
+  }
+}
 
 function loadImage(url: string): HTMLImageElement {
   const existing = imageCache.get(url)
   if (existing) return existing
   const img = new Image()
   img.decoding = 'async'
-  img.addEventListener('load', () => {
-    for (const cb of spriteLoadListeners) cb()
-  })
+  img.addEventListener('load', scheduleListenerNotification, { once: true })
   img.src = url
   imageCache.set(url, img)
   return img
@@ -276,12 +289,47 @@ export function onSpriteAssetLoaded(listener: () => void): () => void {
   }
 }
 
+function scheduleBackgroundBatches(urls: string[], batchSize = 6): void {
+  if (urls.length === 0) return
+  let index = 0
+
+  const runBatch = () => {
+    const end = Math.min(index + batchSize, urls.length)
+    for (; index < end; index++) {
+      loadImage(urls[index])
+    }
+    if (index < urls.length) {
+      enqueueNext()
+    }
+  }
+
+  const enqueueNext = () => {
+    if (typeof window === 'undefined') return
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(runBatch, { timeout: 600 })
+    } else {
+      window.setTimeout(runBatch, 120)
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.setTimeout(enqueueNext, 180)
+  }
+}
+
 export function preloadGameSprites(): void {
-  loadImage(CORE_SPRITE_URL)
-  loadImage(PANEL_FRAME_SMALL_URL)
-  loadImage(PANEL_FRAME_LARGE_URL)
-  loadImage(HUD_STAT_PANEL_URL)
-  for (const iconUrl of [
+  if (preloadStarted) return
+  preloadStarted = true
+
+  // Tier 1: Critical first-paint HUD, active Level 1 shop towers, and Wave 1 enemies
+  const criticalUrls = new Set<string>([
+    CORE_SPRITE_URL,
+    PANEL_FRAME_SMALL_URL,
+    PANEL_FRAME_LARGE_URL,
+    HUD_STAT_PANEL_URL,
     ICON_CLOSE_URL,
     ICON_PAUSE_URL,
     ICON_HELP_URL,
@@ -296,36 +344,55 @@ export function preloadGameSprites(): void {
     ICON_BUDGET_URL,
     ICON_WAVE_URL,
     ICON_RESTART_URL,
-  ]) {
-    loadImage(iconUrl)
+    enemyPhishNormalUrl,
+    enemyPhishDashUrl,
+    enemyBotnetNodeUrl,
+    enemyDdosUrl,
+    enemyMalwareArmoredUrl,
+  ])
+
+  for (const levels of Object.values(TOWER_SPRITE_URLS)) {
+    criticalUrls.add(levels[0])
+  }
+
+  for (const url of criticalUrls) {
+    loadImage(url)
+  }
+
+  // Tier 2 & 3: Staggered background preload for upgrades, alternate enemy modes, FX & patch cards
+  const deferredUrls: string[] = []
+  const pushDeferred = (url: string | undefined) => {
+    if (url && !criticalUrls.has(url) && !deferredUrls.includes(url)) {
+      deferredUrls.push(url)
+    }
+  }
+
+  for (const tiers of Object.values(PROJECTILE_SPECS)) {
+    for (const spec of tiers) pushDeferred(spec.url)
   }
   for (const burstUrl of Object.values(BURST_FX_URLS)) {
-    loadImage(burstUrl)
+    pushDeferred(burstUrl)
   }
   for (const frameUrl of Object.values(PATCH_CARD_FRAMES)) {
-    loadImage(frameUrl)
+    pushDeferred(frameUrl)
   }
-  for (const frameUrl of ANTIVIRUS_IDLE_FRAMES) {
-    loadImage(frameUrl)
-  }
-  for (const levels of Object.values(TOWER_SPRITE_URLS)) {
-    for (const url of levels) {
-      loadImage(url)
-    }
+  for (const url of Object.values(ENEMY_SPRITE_URLS)) {
+    pushDeferred(url)
   }
   for (const modes of Object.values(ENEMY_MODE_SPRITE_URLS)) {
     if (!modes) continue
-    loadImage(modes.primary)
-    loadImage(modes.alternate)
+    pushDeferred(modes.primary)
+    pushDeferred(modes.alternate)
   }
-  for (const url of Object.values(ENEMY_SPRITE_URLS)) {
-    if (url) loadImage(url)
+  for (const levels of Object.values(TOWER_SPRITE_URLS)) {
+    pushDeferred(levels[1])
+    pushDeferred(levels[2])
   }
-  for (const tiers of Object.values(PROJECTILE_SPECS)) {
-    for (const spec of tiers) {
-      loadImage(spec.url)
-    }
+  for (const frameUrl of ANTIVIRUS_IDLE_FRAMES) {
+    pushDeferred(frameUrl)
   }
+
+  scheduleBackgroundBatches(deferredUrls, 6)
 }
 
 export function getLoadedSprite(url: string | null): HTMLImageElement | null {
